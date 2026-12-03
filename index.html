@@ -2777,6 +2777,7 @@
   }
 
   function openEditor(id) {
+    if (!fxIsAdmin()) { toast('仅管理员（3362957458@qq.com）可创建或编辑工具', 'warn'); return; }
     editingId = id || null;
     const t = editingId ? findTemplate(editingId) : null;
 
@@ -3251,6 +3252,7 @@
   }
 
   function duplicateTemplate(id) {
+    if (!fxIsAdmin()) { toast('仅管理员可创建副本', 'warn'); return; }
     const t = findTemplate(id);
     if (!t) return;
     state.templates.unshift({
@@ -3284,6 +3286,7 @@
   }
 
   function askDelete(id) {
+    if (!fxIsAdmin()) { toast('仅管理员可删除工具', 'warn'); return; }
     const t = findTemplate(id);
     if (!t) return;
     openConfirm('删除工具？', '「' + t.title + '」将从工具库中移除，此操作不可撤销。', function () {
@@ -4535,6 +4538,7 @@
       const rec = instances.get(card.dataset.id);
       if (!rec) return;
       const action = btn.getAttribute('data-stack-action');
+      if (!fxIsAdmin()) { toast('小组件叠加仅管理员可操作', 'warn'); return; }
       if (action === 'remove') { remove(rec.id); return; }
       const def = WIDGET_TYPES[rec.type];
       if (!def.actions || !def.actions[action]) return;
@@ -4543,6 +4547,7 @@
     }
 
     function onContainerInput(e) {
+      if (!fxIsAdmin()) return;
       const field = e.target && e.target.closest ? e.target.closest('[data-stack-field]') : null;
       if (!field || !container.contains(field)) return;
       const card = field.closest('.stack-card');
@@ -4639,6 +4644,7 @@
     syncChrome(stack.count());
 
     function addBy(n) {
+      if (!fxIsAdmin()) { toast('仅管理员可添加叠加组件', 'warn'); return; }
       try {
         const type = typeSel ? typeSel.value : 'clock';
         if (n === 1) stack.add(type);
@@ -4655,6 +4661,8 @@
       try { savedName = localStorage.getItem(WIDGET_STACK_NAME_KEY); } catch (e) {}
       if (savedName !== null) nameInput.value = savedName;
       nameInput.addEventListener('input', function () {
+        if (!fxIsAdmin()) { nameInput.value = savedName || '小组件叠加'; return; }
+        savedName = nameInput.value;
         try { localStorage.setItem(WIDGET_STACK_NAME_KEY, nameInput.value); } catch (e) {}
       });
       nameInput.addEventListener('keydown', function (e) {
@@ -4671,6 +4679,7 @@
     if (add10Btn) add10Btn.addEventListener('click', function () { addBy(10); });
     if (add100Btn) add100Btn.addEventListener('click', function () { addBy(100); });
     if (clearBtn) clearBtn.addEventListener('click', function () {
+      if (!fxIsAdmin()) { toast('仅管理员可清空叠加组件', 'warn'); return; }
       const n = stack.count();
       if (!n) { toast('还没有可清空的组件', 'warn'); return; }
       if (window.confirm && !window.confirm('确定清空全部 ' + n + ' 个叠加组件？该操作不可撤销。')) return;
@@ -4678,6 +4687,7 @@
       toast('已清空 ' + n + ' 个组件');
     });
     if (testBtn) testBtn.addEventListener('click', function () {
+      if (!fxIsAdmin()) { toast('仅管理员可运行叠加自测', 'warn'); return; }
       openModal($('#widgetTestModal'));
       widgetStackRunTests();
     });
