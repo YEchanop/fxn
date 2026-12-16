@@ -1831,7 +1831,7 @@
       <input type="text" class="music-playlist-name hidden" id="musicPlaylistName" maxlength="40" placeholder="歌单名称">
       <button type="button" class="btn primary hidden" id="musicPlaylistSaveName">保存</button>
       <button type="button" class="btn hidden" id="musicPlaylistCancelName">取消</button>
-      <span class="music-playlist-hint" id="musicPlaylistHint">点击歌曲右侧的 ＋ 把当前歌曲加入歌单；点垃圾桶可从歌单移除单首</span>
+      <span class="music-playlist-hint" id="musicPlaylistHint">点击歌曲右侧的 ＋ 把当前歌曲加入歌单</span>
     </div>
     <div class="music-library-meta">
       <span id="musicLibTotal">共 0 首</span>
@@ -2849,19 +2849,6 @@
     if (musicState.libTab === 'playlist') musicRenderLibrary();
     toast('已加入歌单「' + pl.name + '」', 'success');
   }
-  // 从当前歌单移除单首歌（不删除音乐库里的原曲），移除后刷新列表
-  function musicRemoveFromPlaylist(trackId) {
-    const pl = musicActivePlaylist();
-    if (!pl) { toast('请先选择歌单', 'info'); return; }
-    const before = pl.tracks.length;
-    pl.tracks = pl.tracks.filter(function (t) { return t.id !== trackId; });
-    if (pl.tracks.length === before) { toast('这首歌不在当前歌单中', 'info'); return; }
-    pl.updatedAt = Date.now();
-    musicSavePlaylists();
-    musicUpdateFavCounts();
-    musicRenderLibrary();  // 内部会一并刷新歌单栏与列表
-    toast('已从歌单「' + pl.name + '」移除 1 首', 'success');
-  }
 
   /* === 分享链接（只携带歌曲信息，不暴露账号音乐库） === */
   function musicBase64UrlEncode(text) {
@@ -3803,7 +3790,7 @@
         + '<button type="button" class="music-fav-btn' + (faved ? ' faved' : '') + '" data-fav-id="' + t.id + '" title="' + (faved ? '取消收藏' : '收藏') + '">'
         + '<svg class="icon"><use href="#' + (faved ? 'i-star-filled' : 'i-star') + '"/></svg>'
         + '</button>'
-        + '<button type="button" class="music-lib-remove" data-remove-id="' + t.id + '" title="' + (musicState.libTab === 'playlist' ? '从当前歌单移除' : '从音乐库移除') + '" aria-label="' + (musicState.libTab === 'playlist' ? '从当前歌单移除' : '从音乐库移除') + '">'
+        + '<button type="button" class="music-lib-remove" data-remove-id="' + t.id + '" title="从音乐库移除" aria-label="从音乐库移除">'
         + '<svg class="icon"><use href="#i-trash"/></svg>'
         + '</button>'
         + '</div>';
@@ -3846,12 +3833,7 @@
       const rmBtn = row.querySelector('.music-lib-remove');
       if (rmBtn) rmBtn.addEventListener('click', function (e) {
         e.stopPropagation();
-        // 歌单 tab：只从当前歌单移除这一首（不动音乐库），并刷新列表
-        if (musicState.libTab === 'playlist') {
-          musicRemoveFromPlaylist(this.dataset.removeId);
-        } else {
-          musicRemoveTrack(this.dataset.removeId);
-        }
+        musicRemoveTrack(this.dataset.removeId);
       });
     });
   }
@@ -3878,7 +3860,7 @@
     const hint = $('#musicPlaylistHint');
     if (hint) {
       hint.textContent = musicActivePlaylist()
-        ? '点击歌曲右侧的 ＋ 把当前歌曲加入歌单；点垃圾桶可从歌单移除单首；分享只包含歌曲信息'
+        ? '点击歌曲右侧的 ＋ 把当前歌曲加入歌单；分享只包含歌曲信息'
         : '点击“＋ 新建”创建歌单';
     }
   }
@@ -4749,11 +4731,7 @@
 
       const items = musicOnlineParseMeting(json, server);
       if (!items.length) {
-        // QQ音乐搜索依赖本地代理（公共 meting 接口已不支持 tencent 搜索），给出明确指引
-        const emptyMsg = server === 'tencent'
-          ? 'QQ音乐暂未返回结果。请用 <code>python serve.py 30461</code> 启动本地服务器后重新打开页面，或在"音源管理"中切换其它音源。'
-          : '无结果。换个关键词试试，或在"音源管理"中切换其它音源。';
-        resultsBox.innerHTML = '<div class="music-online-empty">' + emptyMsg + '</div>';
+        resultsBox.innerHTML = '<div class="music-online-empty">无结果。换个关键词试试，或在"音源管理"中切换其它音源。</div>';
         return;
       }
       musicOnlineState.lastResults = items;
@@ -4931,15 +4909,7 @@
     try {
       const url = '/api/bili/search?keyword=' + encodeURIComponent(trimmed) + '&page=1';
       const r = await fetch(url, { signal: ctrl.signal });
-      if (!r.ok) {
-        // 代理返回 4xx/5xx 时，把响应体里的 message 读出来展示，而不是只显示状态码
-        let reason = '';
-        try {
-          const ej = await r.json();
-          reason = (ej && ej.message) || '';
-        } catch (e2) {}
-        throw new Error(reason || ('代理返回 HTTP ' + r.status));
-      }
+      if (!r.ok) throw new Error('proxy HTTP ' + r.status);
       const json = await r.json();
       if (json && json.code !== undefined && json.code !== 0) {
         throw new Error(json.message || ('code ' + json.code));

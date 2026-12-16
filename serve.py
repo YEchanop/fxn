@@ -213,10 +213,11 @@ def _refresh_mixin_key():
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
         }
         data = _http_json("https://api.bilibili.com/x/web-interface/nav", headers)
-
-        # 未登录时 nav 接口返回 code=-101（"账号未登录"），但 data.wbi_img 仍然有效，
-        # 足以计算 wbi 签名，不能因为 -101 直接判失败。旧的判断在这里直接抛错，
-        # 导致所有关键词搜索在重试 5 次后都变成 proxy HTTP 502。
+        
+        # 检查是否需要登录（code=-101）
+        if data.get("code") == -101:
+            raise RuntimeError("B 站 API 需要登录态，wbi key 获取失败")
+        
         wbi = (data.get("data") or {}).get("wbi_img") or {}
         img = wbi.get("img_url", "").rsplit("/", 1)[-1].split(".")[0]
         sub = wbi.get("sub_url", "").rsplit("/", 1)[-1].split(".")[0]
@@ -321,25 +322,6 @@ def bili_search(keyword, page=1):
 
 METING_SEARCH = "https://api.i-meto.com/meting/api?server=%s&type=search&id=%s"
 METING_SONG = "https://api.i-meto.com/meting/api?server=%s&type=song&id=%s"
-
-# i-meto / injahow 的 tencent 搜索长期返回空数组（Meting-API 本身不支持 tencent search），
-# 因此 QQ 音乐走官方 CGI：搜索拿 songmid，播放走 vkey 接口现取临时地址。
-TENCENT_SEARCH = (
-    "https://c.y.qq.com/soso/fcgi-bin/client_search_cp"
-    "?p=1&n=%d&w=%s&format=json"
-)
-TENCENT_VKEY = (
-    "https://c.y.qq.com/base/fcgi-bin/fcg_music_express_mobile3.fcg"
-    "?format=json&cid=205361747&uin=0&songmid=%s&filename=%s&guid=%s"
-)
-TENCENT_HEADERS = {
-    "User-Agent": UA,
-    "Referer": "https://y.qq.com/",
-    "Accept": "application/json, text/plain, */*",
-}
-# 匿名请求固定设备 id；vkey 与 guid 绑定，播放地址里的 guid 必须和取 vkey 时一致
-TENCENT_GUID = "126548448"
-
 _meting_cache = {}
 
 KUWO_SEARCH = (
@@ -1073,64 +1055,8 @@ def qishui_play_url(track_id):
     return plain[0][2]
 
 
-def tencent_search(keyword, limit=20):
-    """QQ 音乐官方搜索 → 归一化为 i-meto 结构（stream 指向本地 vkey 播放代理）。"""
-    url = TENCENT_SEARCH % (int(limit), urllib.parse.quote(str(keyword)))
-    data = _http_json(url, TENCENT_HEADERS)
-    songs = ((data.get("data") or {}).get("song") or {}).get("list") or []
-    out = []
-    for it in songs:
-        mid = it.get("songmid") or ""
-        if not mid:
-            continue
-        singers = it.get("singer") or []
-        author = "、".join(str(s.get("name") or "") for s in singers if s.get("name"))
-        albummid = it.get("albummid") or ""
-        pic = ""
-        if albummid:
-            pic = "https://y.gtimg.cn/music/photo_new/T002R300x300M000" + albummid + ".jpg"
-        try:
-            dur = int(it.get("interval") or 0)
-        except (TypeError, ValueError):
-            dur = 0
-        out.append({
-            "title": it.get("songname") or "",
-            "author": author,
-            "songId": mid,
-            "stream": "/api/qq/play?songmid=" + urllib.parse.quote(mid),
-            "duration": dur,
-            "pic": pic,
-        })
-    return out
-
-
-def tencent_play_url(songmid, fmt="m4a"):
-    """解析 QQ 音乐真实音频地址；vkey 有时效，每次现取。"""
-    mid = str(songmid or "").strip()
-    if not mid:
-        raise RuntimeError("缺少 songmid")
-    filename = "C400" + mid + "." + fmt
-    url = TENCENT_VKEY % (
-        urllib.parse.quote(mid),
-        urllib.parse.quote(filename),
-        urllib.parse.quote(TENCENT_GUID),
-    )
-    data = _http_json(url, TENCENT_HEADERS)
-    payload = data.get("data") or {}
-    items = payload.get("items") or payload.get("midurlinfo") or []
-    vkey = (items[0].get("vkey") if items else "") or ""
-    if not vkey or vkey.upper() in ("DESC_NOT_AVAILABLE", "DESC_NO_SINGER"):
-        raise RuntimeError("QQ 音乐无法解析播放地址（该歌曲可能需要会员或已下架）")
-    return (
-        "https://dl.stream.qqmusic.qq.com/" + filename
-        + "?vkey=" + urllib.parse.quote(vkey)
-        + "&guid=" + urllib.parse.quote(TENCENT_GUID)
-        + "&uin=0&fromtag=66"
-    )
-
-
 def meting_search(server, keyword):
-    """代理搜索：酷我 / 咪咕 / 汽水 / QQ 音乐走自建接口，其余走 i-meto（同源，规避浏览器跨域）"""
+    """代理搜索：酷我 / 咪咕 / 汽水走自建接口，其余走 i-meto（同源，规避浏览器跨域）"""
     cache_key = (server, keyword)
     hit = _meting_cache.get(cache_key)
     if hit and time.time() - hit[0] < CACHE_TTL:
@@ -1141,12 +1067,6 @@ def meting_search(server, keyword):
         data = migu_search(keyword)
     elif server == "qishui":
         data = qishui_search(keyword)
-    elif server == "tencent":
-        # i-meto 的 tencent search 固定返回 []，改走 QQ 官方 CGI
-        data = tencent_search(keyword)
-        if not data:
-            url = METING_SEARCH % (urllib.parse.quote(server), urllib.parse.quote(keyword))
-            data = _http_json(url, {"User-Agent": UA, "Accept": "application/json, text/plain, */*"})
     else:
         url = METING_SEARCH % (urllib.parse.quote(server), urllib.parse.quote(keyword))
         data = _http_json(url, {"User-Agent": UA, "Accept": "application/json, text/plain, */*"})
@@ -1222,13 +1142,6 @@ def resolve_download_url(raw_url, quality):
             if quality != "standard":
                 note = "汽水音源暂不支持音质选择，已按默认音质下载"
             return qishui_play_url(track_id), note
-        if p.path == "/api/qq/play":
-            songmid = q.get("songmid", [""])[0]
-            if not songmid:
-                raise RuntimeError("缺少 QQ 音乐 songmid")
-            if quality != "standard":
-                note = "QQ 音乐音源暂不支持音质选择，已按默认音质下载"
-            return tencent_play_url(songmid), note
         raise RuntimeError("不支持的下载来源：" + p.path)
     if not raw_url.startswith(("http://", "https://")):
         raise RuntimeError("无效的下载地址")
@@ -1627,23 +1540,6 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             try:
                 real = kuwo_play_url(rid)
-            except Exception as exc:  # noqa: BLE001
-                self._send_json({"code": -1, "message": str(exc)}, 502)
-                return
-            self.send_response(302)
-            self.send_header("Location", real)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return
-
-        if parsed.path == "/api/qq/play":
-            qs = urllib.parse.parse_qs(parsed.query)
-            songmid = (qs.get("songmid", [""])[0] or "").strip()
-            if not songmid:
-                self._send_json({"code": -1, "message": "missing songmid"}, 400)
-                return
-            try:
-                real = tencent_play_url(songmid)
             except Exception as exc:  # noqa: BLE001
                 self._send_json({"code": -1, "message": str(exc)}, 502)
                 return
