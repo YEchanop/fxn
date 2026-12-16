@@ -72,6 +72,8 @@
   .hidden { display: none !important; }
   /* 仅管理员可见的操作（编辑 / 创建副本 / 删除 / 立即创建 / 小组件叠加操作） */
   body:not(.is-admin) .admin-only { display: none !important; }
+  /* 按角色操作权限控制可见性 */
+  .perm-off { display: none !important; }
   .muted { color: var(--muted); }
   .small { font-size: 12px; }
 
@@ -200,6 +202,7 @@
     font-size: 13px; font-weight: 700;
     background: linear-gradient(135deg, hsl(var(--h) 72% 62%), hsl(var(--h) 72% 46%));
   }
+  .avatar img { width: 100%; height: 100%; display: block; border-radius: inherit; object-fit: cover; }
   .avatar-xs {
     width: 16px; height: 16px; flex: none;
     display: inline-grid; place-items: center;
@@ -210,7 +213,7 @@
 
   .user-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .user-meta strong { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .user-meta small { font-size: 10.5px; color: var(--muted); }
+  .user-meta small { font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   .admin-row {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -525,6 +528,57 @@
     border-radius: 9px; padding: 7px 9px; outline: none;
   }
   .stack-note:focus { border-color: var(--accent-border); box-shadow: 0 0 0 3px var(--ring); }
+  /* 便签：多笔记列表、搜索、置顶、配色和编辑器 */
+  .stack-card[data-type="note"] .stack-card-body { justify-content: flex-start; min-height: 320px; }
+  .note-toolbar { display: flex; gap: 6px; align-items: center; }
+  .note-toolbar .stack-btn { white-space: nowrap; }
+  .note-search { flex: 1; min-width: 80px; }
+  .note-list { display: flex; flex-direction: column; gap: 5px; max-height: 130px; overflow-y: auto; padding-right: 2px; }
+  .note-list-empty { padding: 10px 4px; text-align: center; font-size: 11.5px; color: var(--muted); }
+  .note-list-item {
+    display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0;
+    padding: 7px 8px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface); color: var(--text); text-align: left; cursor: pointer; font: inherit;
+  }
+  .note-list-item:hover { border-color: var(--accent-border); }
+  .note-list-item.active { border-color: var(--accent); background: var(--accent-soft); }
+  .note-item-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--note-color, #94a3b8); }
+  .note-item-copy { flex: 1; min-width: 0; }
+  .note-item-title { display: block; font-size: 12px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .note-item-preview { display: block; margin-top: 2px; font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .note-item-pin { flex: none; font-size: 10px; color: var(--accent); font-weight: 700; }
+  .note-editor { display: flex; flex-direction: column; gap: 7px; padding-top: 7px; border-top: 1px solid var(--border); }
+  .note-title { font-weight: 650; }
+  .note-content { min-height: 112px; }
+  .note-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 10.5px; color: var(--muted); }
+  .note-meta [data-role="save"] { margin-left: auto; color: var(--ok); }
+  .note-options { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .note-colors { display: inline-flex; gap: 5px; align-items: center; margin-right: auto; }
+  .note-color {
+    width: 20px; height: 20px; padding: 0; border: 2px solid var(--surface);
+    border-radius: 50%; background: var(--swatch); cursor: pointer;
+    box-shadow: 0 0 0 1px var(--border);
+  }
+  .note-color.active { box-shadow: 0 0 0 2px var(--accent); }
+  .note-color-default { --swatch:#94a3b8; }
+  .note-color-yellow { --swatch:#eab308; }
+  .note-color-green { --swatch:#22c55e; }
+  .note-color-blue { --swatch:#3b82f6; }
+  .note-color-pink { --swatch:#ec4899; }
+  .note-color-purple { --swatch:#8b5cf6; }
+  .note-list-item[data-note-color="yellow"] { --note-color:#eab308; }
+  .note-list-item[data-note-color="green"] { --note-color:#22c55e; }
+  .note-list-item[data-note-color="blue"] { --note-color:#3b82f6; }
+  .note-list-item[data-note-color="pink"] { --note-color:#ec4899; }
+  .note-list-item[data-note-color="purple"] { --note-color:#8b5cf6; }
+  .note-options .stack-btn { font-size: 10.5px; padding: 4px 7px; }
+  .note-options .note-delete { color: var(--danger); }
+  .stack-card[data-note-color="yellow"] { --note-color:#eab308; background: color-mix(in srgb, #fef3c7 28%, var(--surface-2)); }
+  .stack-card[data-note-color="green"] { --note-color:#22c55e; background: color-mix(in srgb, #dcfce7 26%, var(--surface-2)); }
+  .stack-card[data-note-color="blue"] { --note-color:#3b82f6; background: color-mix(in srgb, #dbeafe 26%, var(--surface-2)); }
+  .stack-card[data-note-color="pink"] { --note-color:#ec4899; background: color-mix(in srgb, #fce7f3 26%, var(--surface-2)); }
+  .stack-card[data-note-color="purple"] { --note-color:#8b5cf6; background: color-mix(in srgb, #ede9fe 26%, var(--surface-2)); }
+  .stack-card[data-note-color="default"] { --note-color:#94a3b8; }
   .stack-progress { height: 8px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); overflow: hidden; }
   .stack-progress-fill {
     height: 100%; width: 0; border-radius: 999px;
@@ -1236,14 +1290,14 @@
   .card h3 {
     margin: 0; font-size: 16px; font-weight: 650;
     letter-spacing: -.2px; line-height: 1.4;
-    display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical;
+    display: -webkit-box; -webkit-line-clamp: 1; line-clamp: 1; -webkit-box-orient: vertical;
     overflow: hidden;
   }
 
   .card-desc {
     margin: 0; min-height: 42px;
     font-size: 12.8px; line-height: 1.62; color: var(--muted);
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical;
     overflow: hidden; word-break: break-word;
   }
 
@@ -1296,7 +1350,7 @@
 
   /* 列表视图 */
   .grid.list .card { gap: 8px; }
-  .grid.list .card-desc { min-height: 0; -webkit-line-clamp: 1; }
+  .grid.list .card-desc { min-height: 0; -webkit-line-clamp: 1; line-clamp: 1; }
   .grid.list .card-actions { border-top: none; padding-top: 4px; }
   .grid.list .card-actions .use-btn { flex: 0 0 auto; }
 
@@ -1372,6 +1426,86 @@
 
   .form-grid { display: flex; flex-direction: column; gap: 13px; }
   .field-row { display: grid; grid-template-columns: 1fr 220px; gap: 12px; }
+
+  /* 新建/编辑工具：深蓝单列表单样式 */
+  #editorModal .modal {
+    --surface: #1b2235;
+    --surface-2: #131a2b;
+    --text: #e6ebf5;
+    --muted: #98a2bb;
+    --border: #2b344b;
+    --accent: #3b82f6;
+    --accent-2: #2563eb;
+    --accent-soft: rgba(59, 130, 246, .16);
+    --accent-border: rgba(59, 130, 246, .45);
+    --ring: rgba(59, 130, 246, .22);
+    width: min(520px, 100%);
+    border-radius: 16px;
+  }
+  #editorModal .field-row { grid-template-columns: 1fr; }
+  #editorModal .field { font-weight: 500; }
+  #editorModal .field input, #editorModal .field textarea { border-radius: 9px; }
+  #editorModal #fContent { min-height: 210px; }
+  #editorModal .modal-actions { display: flex; gap: 12px; }
+  #editorModal .modal-actions .hint { display: none; }
+  #editorModal .modal-actions .btn { flex: 1; padding: 11px 14px; }
+  #editorModal .modal-actions .btn.primary { order: -1; }
+  #editorModal .modal-actions .btn.ghost { background: #232c42; }
+  #editorModal .modal-actions .btn.ghost:hover { background: #2a3450; }
+
+  /* 使用工具：标签 / 文章正文 / 多下载链接 */
+  .use-article { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+  .use-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+  .use-body {
+    white-space: pre-wrap; font-size: 13px; line-height: 1.75; color: var(--text);
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px 14px; max-height: 260px; overflow-y: auto;
+  }
+  .use-dlinks { display: flex; flex-direction: column; gap: 6px; }
+  .use-dlinks-label { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .use-dlinks a { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--accent); text-decoration: none; word-break: break-all; }
+  .use-dlinks a:hover { text-decoration: underline; }
+  .use-dlinks .icon { width: 14px; height: 14px; }
+
+  /* 阅读文章 */
+  .article-modal .modal { width: min(760px, 100%); }
+  .article-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
+  .article-body {
+    white-space: pre-wrap; word-break: break-word;
+    font-size: 14px; line-height: 1.9; color: var(--text);
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px;
+    padding: 18px 20px; max-height: 52vh; overflow-y: auto;
+  }
+  .article-foot { margin-top: 14px; }
+  .article-img {
+    display: block; width: auto; height: auto;
+    max-width: 100%; max-height: 320px;
+    object-fit: contain;
+    border-radius: 10px; border: 1px solid var(--border);
+    background: var(--surface); margin: 12px auto;
+    cursor: zoom-in;
+  }
+
+  /* 主页内嵌同步管理视图 */
+  .main.admin-mode .hero,
+  .main.admin-mode .home-widgets,
+  .main.admin-mode .content-head,
+  .main.admin-mode .grid,
+  .main.admin-mode .empty,
+  .main.admin-mode .footer { display: none; }
+  #adminView { margin-top: 16px; }
+  #adminFrame { width: 100%; height: 74vh; min-height: 560px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); }
+
+  /* 游客浏览模式提示条 */
+  .guest-banner {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    margin-bottom: 14px; padding: 10px 14px;
+    border: 1px solid var(--accent-border); background: var(--accent-soft);
+    color: var(--accent); border-radius: 12px; font-size: 12.5px; font-weight: 600;
+  }
+  .guest-banner .btn { margin-left: auto; }
+  .guest-banner .avatar { width: 22px; height: 22px; border-radius: 7px; font-size: 10px; }
+  .main.admin-mode .guest-banner { display: none; }
 
   .var-preview {
     display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
@@ -1580,6 +1714,9 @@
     <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
     <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="m4 17 5-4.5 4 3.5 3-2.5 4 3.5"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></symbol>
+    <symbol id="i-sync" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m20 6-11 11-5-5"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol>
     <symbol id="i-message" viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.8-.9L3 21l1.9-4.6A8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5Z"/></symbol>
@@ -1618,7 +1755,7 @@
       <div class="brand-clock-date" id="brandClockDate">读取日期…</div>
     </div>
 
-    <button class="btn primary btn-block" id="newBtn">
+    <button class="btn primary btn-block admin-only" id="newBtn" data-permission="tool.create">
       <svg class="icon"><use href="#i-plus"/></svg>新建工具
     </button>
 
@@ -1626,7 +1763,7 @@
       <svg class="icon"><use href="#i-link"/></svg>FRP 内网穿透
     </button>
 
-    <button class="btn btn-block" id="musicSidebarBtn">
+    <button class="btn btn-block" id="musicSidebarBtn" data-menu="music">
       <svg class="icon"><use href="#i-music"/></svg>音乐播放
     </button>
 
@@ -1634,8 +1771,8 @@
       <svg class="icon"><use href="#i-sun"/></svg>实时天气
     </button>
 
-    <button class="btn btn-block" id="paySidebarBtn">
-      <svg class="icon"><use href="#i-wallet"/></svg>收款助手
+    <button class="btn btn-block" id="paySidebarBtn" data-menu="images">
+      <svg class="icon"><use href="#i-image"/></svg>图床分享
     </button>
 
     <nav class="nav" id="nav">
@@ -1653,7 +1790,7 @@
 
       <div class="nav-label-row">
         <span class="nav-label">分类</span>
-        <button class="mini-add" id="addCatBtn" title="新建分类" aria-label="新建分类">
+        <button class="mini-add admin-only" id="addCatBtn" data-permission="category.create" title="新建分类" aria-label="新建分类">
           <svg class="icon"><use href="#i-plus"/></svg>
         </button>
       </div>
@@ -1664,7 +1801,7 @@
       <span class="avatar" id="userAvatar">访</span>
       <span class="user-meta">
         <strong id="userName">未设置昵称</strong>
-        <small>本地用户档案</small>
+        <small id="userSub">本地用户档案</small>
       </span>
       <svg class="icon"><use href="#i-edit"/></svg>
     </button>
@@ -1715,12 +1852,22 @@
       <button class="icon-btn" id="themeBtn" title="切换深浅色"></button>
     </header>
 
+    <div id="guestBanner" class="guest-banner hidden">
+      <span class="avatar" id="guestBannerAvatar">管</span>
+      <span>游客浏览模式 · 正在查看 <strong id="guestBannerName">管理员</strong> 的主页（只读）</span>
+      <button class="btn btn-sm" id="guestLoginBtn">登录账号</button>
+    </div>
+
+    <section id="adminView" class="hidden" aria-label="同步账号管理">
+      <iframe id="adminFrame" src="/admin.html" title="同步账号管理" loading="lazy"></iframe>
+    </section>
+
     <section class="hero">
       <div class="hero-copy">
         <p class="eyebrow">Unlimited Tools</p>
         <h1>无限工具，随需而建</h1>
         <p class="hero-sub">自定义添加任意数量的工具，填名称、绑链接、署真实用户；用 {{变量}} 占位填充内容，评论区可随时开关。</p>
-        <button class="hero-cta admin-only" id="heroNew">
+        <button class="hero-cta admin-only" id="heroNew" data-permission="tool.create">
           <svg class="icon"><use href="#i-plus"/></svg>立即创建
         </button>
       </div>
@@ -1772,7 +1919,7 @@
       <div class="empty-art"><svg class="icon"><use href="#i-sparkle"/></svg></div>
       <h3 id="emptyTitle">这里还没有工具</h3>
       <p id="emptyDesc">点击下方按钮，创建你的第一个自定义工具，数量不限。</p>
-      <button class="btn primary" id="emptyNew">
+      <button class="btn primary admin-only" id="emptyNew" data-permission="tool.create">
         <svg class="icon"><use href="#i-plus"/></svg>新建工具
       </button>
     </div>
@@ -1803,12 +1950,16 @@
         </label>
       </div>
       <label class="field">
+        标签（逗号分隔，可选）
+        <input id="fTags" maxlength="120" placeholder="例如：教程, 2024">
+      </label>
+      <label class="field">
         工具链接
         <input id="fLink" maxlength="300" placeholder="https://example.com（选填，打开工具时使用）">
       </label>
       <label class="field">
-        下载链接
-        <input id="fDownload" maxlength="300" placeholder="填写网页或文件地址；留空则使用工具链接">
+        下载链接（可选，每行一个）
+        <textarea id="fDownload" rows="3" spellcheck="false" placeholder="https://…（每行一个，可填多个；留空则使用工具链接）"></textarea>
       </label>
       <div class="switch-row">
         <div class="switch-copy">
@@ -1823,6 +1974,11 @@
       <label class="field">
         描述
         <input id="fDesc" maxlength="120" placeholder="一句话说明这个工具的用途（选填）">
+      </label>
+      <label class="field">
+        文章正文（选填，支持图床图片）
+        <textarea id="fBody" rows="6" spellcheck="false" placeholder="在这里写文章…换行与空行自动保留。&#10;插图：单独一行粘贴图床直链，或用 Markdown 写法 ![说明](图片链接)"></textarea>
+        <span class="field-tip">图片可先到「图床分享」上传，复制直链或 Markdown 后粘贴到这里，阅读时会直接显示图片。</span>
       </label>
       <label class="field">
         工具内容（选填）
@@ -1859,6 +2015,7 @@
       <h2 id="useTitle">使用工具</h2>
       <button class="icon-btn" data-close aria-label="关闭"><svg class="icon"><use href="#i-x"/></svg></button>
     </header>
+    <div id="useArticle" class="use-article hidden"></div>
     <div id="varForm" class="var-form"></div>
     <label class="field preview-box">
       结果预览
@@ -1869,6 +2026,28 @@
       <button class="btn ghost" data-close>关闭</button>
       <button class="btn primary" id="copyBtn">
         <svg class="icon"><use href="#i-copy"/></svg>复制结果
+      </button>
+    </footer>
+  </div>
+</div>
+
+<!-- 阅读文章 -->
+<div class="modal-backdrop hidden article-modal" id="articleModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="articleTitle">
+    <header>
+      <div class="modal-heading">
+        <h2 id="articleTitle">阅读文章</h2>
+        <p class="modal-sub" id="articleSub"></p>
+      </div>
+      <button class="icon-btn" data-close aria-label="关闭"><svg class="icon"><use href="#i-x"/></svg></button>
+    </header>
+    <div class="article-meta" id="articleMeta"></div>
+    <div class="article-body" id="articleBody"></div>
+    <div class="use-dlinks article-foot hidden" id="articleLinks"></div>
+    <footer class="modal-actions">
+      <button class="btn ghost" data-close>关闭</button>
+      <button class="btn primary" id="articleCopy">
+        <svg class="icon"><use href="#i-copy"/></svg>复制正文
       </button>
     </footer>
   </div>
@@ -2138,8 +2317,18 @@
 (function () {
   'use strict';
 
+  // 首页不应被嵌在 iframe 里（内嵌同步管理只加载 admin.html）。
+  // 若因异常被嵌进 iframe，直接让顶层窗口打开首页，避免出现「首页套首页」的重复界面。
+  if (window.self !== window.top) {
+    try { window.top.location.replace('/index.html'); } catch (e) {}
+    return;
+  }
+
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+
+  // 游客浏览模式：未登录且管理员开启了「游客主页」时，只读展示管理员主页
+  let guestReadonly = false;
 
   const STORE_KEY = 'tplStudio.templates.v1';
   const THEME_KEY = 'tplStudio.theme';
@@ -2281,21 +2470,55 @@
     } catch (e) {}
   }
 
+  function paintAvatar(el, name, url) {
+    if (!el) return;
+    el.textContent = '';
+    if (url) {
+      const im = document.createElement('img');
+      im.src = url;
+      im.alt = name || '';
+      el.appendChild(im);
+      el.style.removeProperty('--h');
+    } else {
+      el.textContent = name ? Array.from(name)[0].toUpperCase() : '访';
+      el.style.setProperty('--h', hueFor(name || '访客'));
+    }
+  }
+
   function renderProfile() {
     const name = (profile.name || '').trim();
     const nameEl = $('#userName');
     const avatarEl = $('#userAvatar');
-    if (nameEl) nameEl.textContent = name || '未设置昵称';
-    if (avatarEl) {
-      avatarEl.textContent = name ? Array.from(name)[0].toUpperCase() : '访';
-      avatarEl.style.setProperty('--h', hueFor(name || '访客'));
+    const subEl = $('#userSub');
+    const u = window.FxAccount && window.FxAccount.getUser ? window.FxAccount.getUser() : null;
+    if (u) {
+      // 已登录账号：侧栏用户卡显示同步账号
+      const display = (u.name || '').trim() || u.email.split('@')[0];
+      if (nameEl) nameEl.textContent = display;
+      if (subEl) subEl.textContent = '已同步 · ' + u.email + (u.is_admin ? ' · 管理员' : '');
+      paintAvatar(avatarEl, display, u.avatar);
+      const btn = $('#userBtn');
+      if (btn) btn.title = '账号与同步';
+    } else {
+      if (nameEl) nameEl.textContent = name || '未设置昵称';
+      if (subEl) subEl.textContent = '本地用户档案';
+      paintAvatar(avatarEl, name, '');
+      const btn = $('#userBtn');
+      if (btn) btn.title = '设置本地用户';
     }
     const as = $('#commentAs');
-    if (as) as.textContent = '当前身份：' + (name || '访客');
+    if (as) as.textContent = '当前身份：' + currentUser();
   }
 
   function currentUser() {
+    const u = window.FxAccount && window.FxAccount.getUser ? window.FxAccount.getUser() : null;
+    if (u) return (u.name || '').trim() || u.email.split('@')[0];
     return (profile.name || '').trim() || '访客';
+  }
+
+  function currentAvatar() {
+    const u = window.FxAccount && window.FxAccount.getUser ? window.FxAccount.getUser() : null;
+    return (u && u.avatar) || '';
   }
 
   function toast(message, type) {
@@ -2451,6 +2674,12 @@
     const visitors = Array.isArray(raw.visitors)
       ? Array.from(new Set(raw.visitors.map(function (v) { return String(v || '').trim(); }).filter(Boolean)))
       : [];
+    const tags = Array.from(new Set((Array.isArray(raw.tags) ? raw.tags : String(raw.tags || '').split(/[,，]/))
+      .map(function (x) { return String(x || '').trim(); }).filter(Boolean)));
+    const body = String(raw.body || '');
+    const downloadLinks = Array.isArray(raw.downloadLinks)
+      ? raw.downloadLinks.map(function (u) { return safeUrl(String(u || '').trim()); }).filter(Boolean)
+      : [];
 
     return {
       id: String(raw.id || uid()),
@@ -2460,7 +2689,10 @@
       creator: String(raw.creator || '本地用户').trim() || '本地用户',
       link: link,
       downloadUrl: safeUrl(raw.downloadUrl || link || ''),
+      downloadLinks: downloadLinks,
       downloadOpen: raw.downloadOpen === true,
+      tags: tags,
+      body: body,
       content: content,
       createdAt: Number(raw.createdAt) || Date.now(),
       updatedAt: Number(raw.updatedAt) || Date.now(),
@@ -2495,6 +2727,7 @@
   }
 
   function save() {
+    if (guestReadonly) return; // 游客浏览管理员主页时只读，不写本机数据
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify(state.templates));
     } catch (e) {
@@ -2602,14 +2835,17 @@
           : '') +
         '<div class="card-actions">' +
           '<button class="btn primary btn-sm use-btn" data-act="use">' + icon('sparkle') + '使用</button>' +
+          (t.body
+            ? '<button class="btn ghost btn-sm" data-act="read" title="阅读文章">' + icon('book') + '阅读</button>'
+            : '') +
           (t.commentsEnabled
             ? '<button class="icon-btn comment-btn" data-act="comments" title="查看留言">' + icon('message') +
                 (commentCount ? '<span class="badge">' + (commentCount > 99 ? '99+' : commentCount) + '</span>' : '') +
               '</button>'
             : '') +
-          '<button class="icon-btn admin-only" data-act="edit" title="编辑">' + icon('edit') + '</button>' +
-          '<button class="icon-btn admin-only" data-act="dup" title="创建副本">' + icon('copy') + '</button>' +
-          '<button class="icon-btn danger-hover admin-only" data-act="del" title="删除">' + icon('trash') + '</button>' +
+          '<button class="icon-btn" data-act="edit" data-permission="tool.edit" title="编辑">' + icon('edit') + '</button>' +
+          '<button class="icon-btn" data-act="dup" data-permission="tool.create" title="创建副本">' + icon('copy') + '</button>' +
+          '<button class="icon-btn danger-hover" data-act="del" data-permission="tool.delete" title="删除">' + icon('trash') + '</button>' +
         '</div>' +
       '</article>';
   }
@@ -2712,6 +2948,7 @@
         btn.classList.remove('hidden');
       }
     }
+    applyPermissionUI();
   }
 
   function renderAll() {
@@ -2777,7 +3014,8 @@
   }
 
   function openEditor(id) {
-    if (!fxIsAdmin()) { toast('仅管理员（3362957458@qq.com）可创建或编辑工具', 'warn'); return; }
+    if (id && !fxCan('tool.edit')) { toast('当前角色没有编辑工具的权限', 'warn'); return; }
+    if (!id && !fxCan('tool.create')) { toast('当前角色没有新建工具的权限', 'warn'); return; }
     editingId = id || null;
     const t = editingId ? findTemplate(editingId) : null;
 
@@ -2792,7 +3030,12 @@
     }
     $('#fCategory').value = defaultCat;
     $('#fLink').value = t ? t.link : '';
-    $('#fDownload').value = t ? t.downloadUrl : '';
+    const existingDownloads = t
+      ? (t.downloadLinks && t.downloadLinks.length ? t.downloadLinks : (t.downloadUrl ? [t.downloadUrl] : []))
+      : [];
+    $('#fDownload').value = existingDownloads.join('\n');
+    $('#fTags').value = t && t.tags ? t.tags.join(', ') : '';
+    $('#fBody').value = t ? (t.body || '') : '';
     $('#fDownloadOpen').checked = t ? t.downloadOpen === true : false;
     $('#fDesc').value = t ? t.description : '';
     $('#fContent').value = t ? t.content : '';
@@ -2811,8 +3054,17 @@
     const description = $('#fDesc').value.trim();
     const linkRaw = $('#fLink').value.trim();
     const link = safeUrl(linkRaw);
-    const downloadRaw = $('#fDownload').value.trim();
-    const downloadUrl = downloadRaw ? safeUrl(downloadRaw) : link;
+    const downloadLines = $('#fDownload').value.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+    const downloadLinks = [];
+    let badDownloadLine = '';
+    downloadLines.forEach(function (line) {
+      const u = safeUrl(line);
+      if (u) downloadLinks.push(u);
+      else if (!badDownloadLine) badDownloadLine = line;
+    });
+    const downloadUrl = downloadLinks[0] || link;
+    const tags = Array.from(new Set($('#fTags').value.split(/[,，]/).map(function (s) { return s.trim(); }).filter(Boolean)));
+    const body = $('#fBody').value;
     const downloadOpen = $('#fDownloadOpen').checked;
     const commentsEnabled = $('#fComments').checked;
 
@@ -2826,8 +3078,8 @@
       $('#fLink').focus();
       return;
     }
-    if (downloadRaw && !downloadUrl) {
-      toast('下载链接格式不正确，请填写 http(s) 地址', 'warn');
+    if (badDownloadLine) {
+      toast('下载链接格式不正确：' + badDownloadLine, 'warn');
       $('#fDownload').focus();
       return;
     }
@@ -2839,7 +3091,10 @@
         t.category = category;
         t.link = link;
         t.downloadUrl = downloadUrl;
+        t.downloadLinks = downloadLinks;
         t.downloadOpen = downloadOpen;
+        t.tags = tags;
+        t.body = body;
         t.commentsEnabled = commentsEnabled;
         t.description = description;
         t.content = content;
@@ -2855,7 +3110,10 @@
         creator: currentUser(),
         link: link,
         downloadUrl: downloadUrl,
+        downloadLinks: downloadLinks,
         downloadOpen: downloadOpen,
+        tags: tags,
+        body: body,
         content: content,
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -2897,6 +3155,31 @@
     recordVisit(t);
 
     $('#useTitle').textContent = t.title;
+
+    const article = $('#useArticle');
+    const tags = t.tags || [];
+    const dls = t.downloadLinks && t.downloadLinks.length
+      ? t.downloadLinks
+      : (t.downloadUrl ? [t.downloadUrl] : []);
+    let ah = '';
+    if (tags.length) {
+      ah += '<div class="use-tags">' + tags.map(function (tag) {
+        return '<span class="chip" style="--h:' + hueFor(tag) + '">' + escapeHtml(tag) + '</span>';
+      }).join('') + '</div>';
+    }
+    if (t.body) {
+      ah += '<div class="use-body">' + renderArticle(t.body) + '</div>';
+    }
+    if (dls.length) {
+      ah += '<div class="use-dlinks"><span class="use-dlinks-label">下载链接（' + dls.length + '）</span>' +
+        dls.map(function (u, i) {
+          return '<a href="' + escapeHtml(u) + '" target="_blank" rel="noopener noreferrer" title="' + escapeHtml(u) + '">' +
+            icon('download') + '<span>' + escapeHtml(urlLabel(u) || ('链接 ' + (i + 1))) + '</span></a>';
+        }).join('') + '</div>';
+    }
+    article.innerHTML = ah;
+    article.classList.toggle('hidden', !ah);
+
     const vars = parseVars(t.content);
     const form = $('#varForm');
     form.innerHTML = '';
@@ -2935,6 +3218,76 @@
     const firstInput = $('#varForm input');
     if (firstInput) setTimeout(function () { firstInput.focus(); firstInput.select(); }, 60);
   }
+
+  // ---------- 阅读文章 ----------
+  // 文章里支持图床图片：整行图片直链，或 Markdown 写法 ![说明](图片链接)
+  function isImageUrl(u) {
+    if (!u || /\s/.test(u)) return false;
+    if (/^\/uploads\/[^\s]+$/i.test(u)) return true;
+    return /^https?:\/\/[^\s]+$/i.test(u) && /\.(jpe?g|png|gif|webp|bmp|svg)(\?[^\s]*)?$/i.test(u);
+  }
+  function articleImg(url, alt) {
+    return '<img class="article-img" src="' + escapeHtml(url) + '" alt="' + escapeHtml(alt || '图片') + '" loading="lazy">';
+  }
+  function renderArticle(body) {
+    return String(body || '').split('\n').map(function (line) {
+      const trimmed = line.trim();
+      const md = trimmed.match(/^!\[([^\]]*)\]\((\S+)\)$/);
+      if (md && isImageUrl(md[2])) return articleImg(md[2], md[1]);
+      if (isImageUrl(trimmed)) return articleImg(trimmed, '');
+      // 普通文字行：转义后再识别行内的 Markdown 图片
+      return escapeHtml(line).replace(/!\[([^\]]*)\]\((\S+)\)/g, function (m, alt, url) {
+        return isImageUrl(url) ? articleImg(url, alt) : m;
+      }) + '\n';
+    }).join('');
+  }
+
+  let articleTemplate = null;
+  // 点击文章内图片：新窗口看原图
+  document.addEventListener('click', function (e) {
+    const img = e.target.closest && e.target.closest('.article-img');
+    if (img && img.getAttribute('src')) window.open(img.getAttribute('src'), '_blank', 'noopener');
+  });
+  function openArticle(id) {
+    const t = findTemplate(id);
+    if (!t) return;
+    if (!t.body) { toast('该工具还没有文章正文', 'warn'); return; }
+    articleTemplate = t;
+
+    $('#articleTitle').textContent = t.title;
+    $('#articleSub').textContent = (t.creator || '本地用户') + ' · 更新于 ' + fmtDate(t.updatedAt);
+    $('#articleBody').innerHTML = renderArticle(t.body);
+
+    let mh = '<span class="chip" style="--h:' + hueFor(t.category) + '">' + escapeHtml(t.category) + '</span>';
+    (t.tags || []).forEach(function (tag) {
+      mh += '<span class="chip" style="--h:' + hueFor(tag) + '">' + escapeHtml(tag) + '</span>';
+    });
+    $('#articleMeta').innerHTML = mh;
+
+    const dls = t.downloadLinks && t.downloadLinks.length
+      ? t.downloadLinks
+      : (t.downloadUrl ? [t.downloadUrl] : []);
+    const linksEl = $('#articleLinks');
+    linksEl.innerHTML = dls.length
+      ? '<span class="use-dlinks-label">相关下载（' + dls.length + '）</span>' + dls.map(function (u, i) {
+          return '<a href="' + escapeHtml(u) + '" target="_blank" rel="noopener noreferrer" title="' + escapeHtml(u) + '">' +
+            icon('download') + '<span>' + escapeHtml(urlLabel(u) || ('链接 ' + (i + 1))) + '</span></a>';
+        }).join('')
+      : '';
+    linksEl.classList.toggle('hidden', !dls.length);
+
+    openModal($('#articleModal'));
+  }
+
+  $('#articleCopy').addEventListener('click', async function () {
+    if (!articleTemplate) return;
+    const ok = await copyText(articleTemplate.body || '');
+    if (!ok) {
+      toast('复制失败，请手动选择正文复制', 'warn');
+      return;
+    }
+    toast('正文已复制');
+  });
 
   $('#copyBtn').addEventListener('click', async function () {
     if (!useTemplate) return;
@@ -3020,11 +3373,12 @@
       listEl.innerHTML = comments.map(function (c) {
         const hue = hueFor(c.user);
         const initial = escapeHtml(Array.from(c.user || '匿')[0].toUpperCase());
-        const delBtn = adminMode
+        const av = c.avatar ? '<img src="' + escapeHtml(c.avatar) + '" alt="">' : initial;
+        const delBtn = fxCan('comment.delete')
           ? '<button class="comment-del" data-del-comment="' + escapeHtml(c.id) + '" title="删除留言" aria-label="删除留言">' + icon('trash') + '</button>'
           : '';
         return '<div class="comment">' +
-          '<span class="avatar" style="--h:' + hue + '">' + initial + '</span>' +
+          '<span class="avatar" style="--h:' + hue + '">' + av + '</span>' +
           '<div class="comment-body">' +
             '<div class="comment-head"><strong>' + escapeHtml(c.user) + '</strong><time>' + fmtDateTime(c.createdAt) + '</time>' + delBtn + '</div>' +
             '<p>' + escapeHtml(c.text) + '</p>' +
@@ -3055,6 +3409,14 @@
 
   $('#commentForm').addEventListener('submit', function (e) {
     e.preventDefault();
+    if (guestReadonly) {
+      toast('游客模式：登录账号后才能留言', 'warn');
+      return;
+    }
+    if (!fxCan('comment.create')) {
+      toast('当前角色没有发布留言的权限', 'warn');
+      return;
+    }
     const t = findTemplate(commentTargetId);
     if (!t) return;
     if (t.commentsEnabled === false) {
@@ -3071,6 +3433,7 @@
     t.comments.unshift({
       id: uid(),
       user: currentUser(),
+      avatar: currentAvatar(),
       text: text,
       createdAt: Date.now()
     });
@@ -3089,12 +3452,35 @@
     try { return !!(window.FxAccount && window.FxAccount.isAdmin()); } catch (e) { return false; }
   }
 
+  // 细粒度权限：由账号服务端返回角色规则，未登录时保留匿名本地能力
+  function fxCan(action) {
+    try { return !!(window.FxAccount && window.FxAccount.can(action)); } catch (e) { return false; }
+  }
+  function fxCanMenu(menu) {
+    try { return !!(window.FxAccount && window.FxAccount.canMenu(menu)); } catch (e) { return false; }
+  }
+  function canOpenAdmin() {
+    return fxCanMenu('admin') && (fxCan('sync.manage') || fxCan('permission.manage'));
+  }
+
+  // 统一刷新带 data-permission / data-menu 标记的控件，列表重绘和账号变化后都要调用
+  function applyPermissionUI() {
+    document.querySelectorAll('[data-permission]').forEach(function (el) {
+      el.classList.toggle('perm-off', !fxCan(el.getAttribute('data-permission')));
+    });
+    document.querySelectorAll('[data-menu]').forEach(function (el) {
+      el.classList.toggle('perm-off', !fxCanMenu(el.getAttribute('data-menu')));
+    });
+    const row = document.querySelector('.admin-row');
+    if (row) row.classList.toggle('perm-off', !fxIsAdmin());
+    if (!canOpenAdmin() && adminMode) setAdmin(false, true);
+  }
+
   function refreshAdminAvailability() {
     const known = typeof window.FxAccount !== 'undefined';
     const allowed = fxIsAdmin();
     document.body.classList.toggle('is-admin', allowed);
-    const row = document.querySelector('.admin-row');
-    if (row) row.classList.toggle('hidden', !allowed);
+    applyPermissionUI();
     if (!allowed) {
       if (adminMode) setAdmin(false, true);
       if (known) {
@@ -3105,6 +3491,7 @@
 
   document.addEventListener('fx-account-change', function () {
     refreshAdminAvailability();
+    renderProfile();
     if (fxIsAdmin()) {
       try {
         if (localStorage.getItem(ADMIN_KEY) === '1') setAdmin(true, true);
@@ -3137,7 +3524,7 @@
   });
 
   function deleteComment(toolId, commentId) {
-    if (!adminMode) return;
+    if (!fxCan('comment.delete')) { toast('当前角色没有删除留言的权限', 'warn'); return; }
     const t = findTemplate(toolId);
     if (!t) return;
     const comment = (t.comments || []).find(function (c) { return c.id === commentId; });
@@ -3167,7 +3554,16 @@
     setTimeout(function () { $('#profileName').focus(); }, 60);
   }
 
-  $('#userBtn').addEventListener('click', openProfile);
+  $('#userBtn').addEventListener('click', function (e) {
+    // 点右侧铅笔图标：编辑本地昵称；点卡片其它区域：打开账号与同步
+    if (e.target.closest('svg')) { openProfile(); return; }
+    if (window.FxAccount && window.FxAccount.openPanel) {
+      e.stopPropagation();
+      window.FxAccount.openPanel();
+      return;
+    }
+    openProfile();
+  });
 
   $('#profileForm').addEventListener('submit', function (e) {
     e.preventDefault();
@@ -3182,6 +3578,10 @@
   /* ---------------- 分类管理 ---------------- */
 
   function openCategoryModal() {
+    if (!fxCan('category.create')) {
+      toast('当前角色没有新建分类的权限', 'warn');
+      return;
+    }
     $('#categoryName').value = '';
     openModal($('#categoryModal'));
     setTimeout(function () { $('#categoryName').focus(); }, 60);
@@ -3191,6 +3591,10 @@
 
   $('#categoryForm').addEventListener('submit', function (e) {
     e.preventDefault();
+    if (!fxCan('category.create')) {
+      toast('当前角色没有新建分类的权限', 'warn');
+      return;
+    }
     const name = $('#categoryName').value.trim();
     if (!name) {
       toast('请输入分类名称', 'warn');
@@ -3220,6 +3624,7 @@
 
   function deleteCategory(name) {
     if (!name || name === '未分类') return;
+    if (!fxCan('category.delete')) { toast('当前角色没有删除分类的权限', 'warn'); return; }
     const affected = state.templates.filter(function (t) { return t.category === name; });
 
     openConfirm('删除分类？',
@@ -3242,6 +3647,7 @@
   /* ---------------- 收藏 / 复制 / 删除 ---------------- */
 
   function toggleFavorite(id) {
+    if (!fxCan('tool.favorite')) { toast('当前角色没有收藏工具的权限', 'warn'); return; }
     const t = findTemplate(id);
     if (!t) return;
     t.favorite = !t.favorite;
@@ -3252,7 +3658,7 @@
   }
 
   function duplicateTemplate(id) {
-    if (!fxIsAdmin()) { toast('仅管理员可创建副本', 'warn'); return; }
+    if (!fxCan('tool.create')) { toast('当前角色没有新建工具的权限', 'warn'); return; }
     const t = findTemplate(id);
     if (!t) return;
     state.templates.unshift({
@@ -3263,7 +3669,10 @@
       creator: currentUser(),
       link: t.link,
       downloadUrl: t.downloadUrl,
+      downloadLinks: (t.downloadLinks || []).slice(),
       downloadOpen: t.downloadOpen === true,
+      tags: (t.tags || []).slice(),
+      body: t.body || '',
       content: t.content,
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -3286,7 +3695,7 @@
   }
 
   function askDelete(id) {
-    if (!fxIsAdmin()) { toast('仅管理员可删除工具', 'warn'); return; }
+    if (!fxCan('tool.delete')) { toast('当前角色没有删除工具的权限', 'warn'); return; }
     const t = findTemplate(id);
     if (!t) return;
     openConfirm('删除工具？', '「' + t.title + '」将从工具库中移除，此操作不可撤销。', function () {
@@ -3315,6 +3724,7 @@
     const act = btn.dataset.act;
 
     if (act === 'use') openUse(id);
+    else if (act === 'read') openArticle(id);
     else if (act === 'download') downloadTool(id);
     else if (act === 'edit') openEditor(id);
     else if (act === 'fav') toggleFavorite(id);
@@ -3322,6 +3732,27 @@
     else if (act === 'comments') openComments(id);
     else if (act === 'del') askDelete(id);
   });
+
+  // ---------- 主页内嵌同步管理 ----------
+  function setAdminView(on) {
+    if (on && !canOpenAdmin()) {
+      toast('当前账号没有管理中心权限', 'warn');
+      return;
+    }
+    const main = document.querySelector('.main');
+    if (!main) return;
+    main.classList.toggle('admin-mode', on);
+    $('#adminView').classList.toggle('hidden', !on);
+    if (on) {
+      closeDrawer();
+      // 每次打开都重新指向管理页，避免 iframe 历史上残留其它页面（如内嵌出工具工坊首页）
+      const frame = $('#adminFrame');
+      if (frame && !/^\/admin\.html(\?|$)/.test(frame.getAttribute('src') || '')) {
+        frame.setAttribute('src', '/admin.html');
+      }
+    }
+  }
+  document.addEventListener('fx-open-admin', function () { setAdminView(true); });
 
   $('#nav').addEventListener('click', function (e) {
     const del = e.target.closest('[data-del-cat]');
@@ -3331,6 +3762,7 @@
     }
     const item = e.target.closest('.nav-item');
     if (!item) return;
+    setAdminView(false);
     state.filter = item.dataset.filter;
     renderSidebar();
     renderGrid();
@@ -3364,7 +3796,7 @@
 
   $('#newBtn').addEventListener('click', function () { openEditor(null); });
   $('#heroNew').addEventListener('click', function () {
-    if (!fxIsAdmin()) { toast('仅管理员（3362957458@qq.com）可创建工具', 'warn'); return; }
+    if (!fxCan('tool.create')) { toast('当前角色没有新建工具的权限', 'warn'); return; }
     openEditor(null);
   });
   $('#emptyNew').addEventListener('click', function () { openEditor(null); });
@@ -4103,6 +4535,106 @@
     box.innerHTML = html;
   }
 
+  /* 便签数据与视图：每张叠加卡独立维护 notes / activeId / query */
+  const WIDGET_NOTE_COLORS = ['default', 'yellow', 'green', 'blue', 'pink', 'purple'];
+
+  function widgetNoteNew(title, text) {
+    const now = Date.now();
+    return {
+      id: 'n_' + now.toString(36) + '_' + Math.random().toString(36).slice(2, 8),
+      title: String(title || ''), text: String(text || ''), color: 'default', pinned: false,
+      createdAt: now, updatedAt: now
+    };
+  }
+
+  function widgetNoteEnsure(state) {
+    if (!Array.isArray(state.notes)) state.notes = [];
+    state.notes = state.notes.filter(function (n) { return n && typeof n === 'object'; }).map(function (n) {
+      n.id = String(n.id || widgetNoteNew().id);
+      n.title = String(n.title || '');
+      n.text = String(n.text || '');
+      n.color = WIDGET_NOTE_COLORS.indexOf(n.color) >= 0 ? n.color : 'default';
+      n.pinned = !!n.pinned;
+      n.createdAt = Number(n.createdAt) || Date.now();
+      n.updatedAt = Number(n.updatedAt) || n.createdAt;
+      return n;
+    });
+    // 兼容旧版单文本便签，不丢失已有内容
+    if (!state.notes.length) state.notes.push(widgetNoteNew('', state.text || ''));
+    if (Object.prototype.hasOwnProperty.call(state, 'text')) delete state.text;
+    if (!state.notes.some(function (n) { return n.id === state.activeId; })) state.activeId = state.notes[0].id;
+    if (typeof state.query !== 'string') state.query = '';
+    return state;
+  }
+
+  function widgetNoteActive(rec) {
+    widgetNoteEnsure(rec.state);
+    return rec.state.notes.filter(function (n) { return n.id === rec.state.activeId; })[0] || rec.state.notes[0];
+  }
+
+  function widgetNoteTitle(note) {
+    const firstLine = (note.text || '').split(/\r?\n/, 1)[0].trim();
+    return note.title.trim() || firstLine.slice(0, 28) || '无标题笔记';
+  }
+
+  function widgetNoteRenderList(rec) {
+    const box = rec.el && rec.el.querySelector('[data-role="note-list"]');
+    if (!box) return;
+    const s = widgetNoteEnsure(rec.state);
+    const q = s.query.trim().toLowerCase();
+    const notes = s.notes.filter(function (n) {
+      return !q || (n.title + '\n' + n.text).toLowerCase().indexOf(q) >= 0;
+    }).sort(function (a, b) {
+      return Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt;
+    });
+    box.innerHTML = notes.length ? notes.map(function (n) {
+      const preview = (n.text || '').replace(/\s+/g, ' ').trim().slice(0, 42) || '暂无正文';
+      return '<button type="button" class="note-list-item' + (n.id === s.activeId ? ' active' : '') +
+        '" data-stack-action="note-open" data-note-id="' + escapeHtml(n.id) + '" data-note-color="' + n.color + '">' +
+        '<i class="note-item-dot"></i>' +
+        '<span class="note-item-copy"><span class="note-item-title">' + escapeHtml(widgetNoteTitle(n)) + '</span>' +
+        '<span class="note-item-preview">' + escapeHtml(preview) + '</span></span>' +
+        (n.pinned ? '<span class="note-item-pin">置顶</span>' : '') + '</button>';
+    }).join('') : '<div class="note-list-empty">' + (q ? '没有匹配的笔记' : '还没有笔记，点击“新建”开始') + '</div>';
+    const count = rec.el.querySelector('[data-role="note-total"]');
+    if (count) count.textContent = q ? notes.length + ' / ' + s.notes.length + ' 条' : s.notes.length + ' 条笔记';
+  }
+
+  function widgetNoteRender(rec) {
+    const note = widgetNoteActive(rec);
+    if (!note || !rec.el) return;
+    rec.el.dataset.noteColor = note.color;
+    const search = rec.el.querySelector('[data-stack-field="note-search"]');
+    if (search && search.value !== rec.state.query) search.value = rec.state.query;
+    const title = rec.el.querySelector('[data-stack-field="note-title"]');
+    if (title && title.value !== note.title) title.value = note.title;
+    const text = rec.el.querySelector('[data-stack-field="note-text"]');
+    if (text && text.value !== note.text) text.value = note.text;
+    const meta = rec.el.querySelector('[data-role="note-meta"]');
+    if (meta) {
+      const time = new Date(note.updatedAt).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+      meta.textContent = note.text.length + ' 字 · 更新于 ' + time;
+    }
+    const pin = rec.el.querySelector('[data-stack-action="note-pin"]');
+    if (pin) {
+      pin.textContent = note.pinned ? '取消置顶' : '置顶';
+      pin.classList.toggle('stack-btn-primary', note.pinned);
+    }
+    rec.el.querySelectorAll('[data-note-color-value]').forEach(function (btn) {
+      btn.classList.toggle('active', btn.getAttribute('data-note-color-value') === note.color);
+      btn.setAttribute('aria-pressed', btn.getAttribute('data-note-color-value') === note.color ? 'true' : 'false');
+    });
+    widgetNoteRenderList(rec);
+  }
+
+  function widgetNoteResetDelete(rec) {
+    const btn = rec.el && rec.el.querySelector('[data-stack-action="note-delete"]');
+    if (!btn) return;
+    btn.textContent = '删除';
+    btn.removeAttribute('data-confirm');
+    if (rec.noteDeleteTimer) { clearTimeout(rec.noteDeleteTimer); rec.noteDeleteTimer = null; }
+  }
+
   /* 每种组件：defaults 独立深拷贝、html 负责初始结构、sync 负责从 state 回写视图、
      input/actions 处理交互、tick 交给统一计时器（每秒一次，不逐实例开定时器） */
   const WIDGET_TYPES = {
@@ -4138,23 +4670,116 @@
     note: {
       label: '便签',
       icon: '#i-edit',
-      defaults: function () { return { text: '' }; },
+      defaults: function () { return { notes: [], activeId: '', query: '' }; },
       html: function (state) {
-        const text = state.text || '';
-        return '<textarea class="stack-note" data-stack-field="text" placeholder="写点什么，自动保存…">' +
-          escapeHtml(text) + '</textarea>' +
-          '<div class="stack-sub" data-role="count">' + text.length + ' 字</div>';
+        widgetNoteEnsure(state);
+        return '<div class="note-toolbar">' +
+            '<input class="stack-input note-search" data-stack-field="note-search" placeholder="搜索标题或正文…" aria-label="搜索笔记">' +
+            '<button type="button" class="stack-btn stack-btn-primary" data-stack-action="note-new">＋ 新建</button>' +
+          '</div>' +
+          '<div class="stack-sub" data-role="note-total"></div>' +
+          '<div class="note-list" data-role="note-list"></div>' +
+          '<div class="note-editor">' +
+            '<input class="stack-input note-title" data-stack-field="note-title" maxlength="80" placeholder="笔记标题" aria-label="笔记标题">' +
+            '<textarea class="stack-note note-content" data-stack-field="note-text" placeholder="记录想法、清单或待办，自动保存…" aria-label="笔记正文"></textarea>' +
+            '<div class="note-meta"><span data-role="note-meta"></span><span data-role="save">自动保存</span></div>' +
+            '<div class="note-options"><span class="note-colors" aria-label="笔记配色">' +
+              WIDGET_NOTE_COLORS.map(function (color) {
+                return '<button type="button" class="note-color note-color-' + color + '" data-stack-action="note-color" data-note-color-value="' + color + '" title="切换配色" aria-label="配色 ' + color + '"></button>';
+              }).join('') + '</span>' +
+              '<button type="button" class="stack-btn" data-stack-action="note-pin">置顶</button>' +
+              '<button type="button" class="stack-btn" data-stack-action="note-copy">复制</button>' +
+              '<button type="button" class="stack-btn" data-stack-action="note-export">导出</button>' +
+              '<button type="button" class="stack-btn note-delete" data-stack-action="note-delete">删除</button>' +
+            '</div>' +
+          '</div>';
       },
-      sync: function (rec) {
-        const ta = rec.el.querySelector('[data-stack-field="text"]');
-        if (ta && ta.value !== (rec.state.text || '')) ta.value = rec.state.text || '';
-        const c = rec.el.querySelector('[data-role="count"]');
-        if (c) c.textContent = (rec.state.text || '').length + ' 字';
-      },
+      sync: function (rec) { widgetNoteRender(rec); },
       input: function (rec, field) {
-        rec.state.text = String(field.value || '');
-        const c = rec.el.querySelector('[data-role="count"]');
-        if (c) c.textContent = rec.state.text.length + ' 字';
+        const key = field.getAttribute('data-stack-field');
+        if (key === 'note-search') {
+          rec.state.query = String(field.value || '');
+          widgetNoteRenderList(rec);
+          return;
+        }
+        const note = widgetNoteActive(rec);
+        if (!note) return;
+        if (key === 'note-title') note.title = String(field.value || '');
+        if (key === 'note-text') note.text = String(field.value || '');
+        note.updatedAt = Date.now();
+        widgetNoteRender(rec);
+      },
+      actions: {
+        'note-new': function (rec) {
+          const note = widgetNoteNew('', '');
+          rec.state.notes.push(note);
+          rec.state.activeId = note.id;
+          rec.state.query = '';
+          widgetNoteResetDelete(rec);
+          widgetNoteRender(rec);
+          const input = rec.el.querySelector('[data-stack-field="note-title"]');
+          if (input) input.focus();
+        },
+        'note-open': function (rec, btn) {
+          const id = btn.getAttribute('data-note-id');
+          if (!rec.state.notes.some(function (n) { return n.id === id; })) return;
+          rec.state.activeId = id;
+          rec.state.query = '';
+          widgetNoteResetDelete(rec);
+          widgetNoteRender(rec);
+        },
+        'note-pin': function (rec) {
+          const note = widgetNoteActive(rec);
+          note.pinned = !note.pinned;
+          note.updatedAt = Date.now();
+          widgetNoteRender(rec);
+        },
+        'note-color': function (rec, btn) {
+          const color = btn.getAttribute('data-note-color-value');
+          if (WIDGET_NOTE_COLORS.indexOf(color) < 0) return;
+          const note = widgetNoteActive(rec);
+          note.color = color;
+          note.updatedAt = Date.now();
+          widgetNoteRender(rec);
+        },
+        'note-delete': function (rec, btn) {
+          if (btn.getAttribute('data-confirm') !== '1') {
+            btn.setAttribute('data-confirm', '1');
+            btn.textContent = '确认删除';
+            toast('再次点击删除当前笔记，5 秒后自动取消', 'warn');
+            rec.noteDeleteTimer = setTimeout(function () { widgetNoteResetDelete(rec); }, 5000);
+            return;
+          }
+          widgetNoteResetDelete(rec);
+          const note = widgetNoteActive(rec);
+          rec.state.notes = rec.state.notes.filter(function (n) { return n.id !== note.id; });
+          widgetNoteEnsure(rec.state);
+          rec.state.activeId = rec.state.notes[0].id;
+          rec.state.query = '';
+          widgetNoteRender(rec);
+          toast('笔记已删除');
+        },
+        'note-copy': function (rec) {
+          const note = widgetNoteActive(rec);
+          const content = (note.title ? note.title + '\n\n' : '') + note.text;
+          if (!content.trim()) { toast('当前笔记还没有内容', 'warn'); return; }
+          copyText(content).then(function (ok) { toast(ok ? '笔记已复制' : '复制失败，请手动选择正文复制', ok ? '' : 'warn'); });
+        },
+        'note-export': function (rec) {
+          const note = widgetNoteActive(rec);
+          const content = (note.title ? note.title + '\n\n' : '') + note.text;
+          if (!content.trim()) { toast('当前笔记还没有内容', 'warn'); return; }
+          const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = widgetNoteTitle(note).replace(/[\\/:*?"<>|]/g, '_').slice(0, 60) + '.txt';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+          toast('笔记已导出为文本');
+        }
       }
     },
 
@@ -4479,6 +5104,7 @@
     }
 
     function release(rec) {
+      if (rec.noteDeleteTimer) { clearTimeout(rec.noteDeleteTimer); rec.noteDeleteTimer = null; }
       if (rec.el && rec.el.parentNode) rec.el.parentNode.removeChild(rec.el);
       rec.el = null;
       rec.state = null;
@@ -5149,6 +5775,46 @@
     }
   });
 
+  /* ---------------- 游客浏览（未登录默认看管理员主页） ---------------- */
+  let guestChecked = false;
+
+  function applyGuestHome(data) {
+    var tools = [];
+    try { tools = JSON.parse((data.items || {})['tplStudio.templates.v1'] || '[]'); } catch (e) { return; }
+    if (!Array.isArray(tools) || !tools.length) return;
+    state.templates = tools.map(normalize).filter(Boolean);
+    try {
+      var cats = JSON.parse((data.items || {})['tplStudio.categories.v1'] || '[]');
+      if (Array.isArray(cats)) {
+        state.categories = Array.from(new Set(cats.map(function (c) { return String(c || '').trim(); }).filter(Boolean)));
+      }
+    } catch (e) {}
+    guestReadonly = true;
+    var name = (data.owner && (data.owner.name || data.owner.email)) || '管理员';
+    $('#guestBannerName').textContent = name;
+    paintAvatar($('#guestBannerAvatar'), name, (data.owner && data.owner.avatar) || '');
+    $('#guestBanner').classList.remove('hidden');
+    renderAll();
+  }
+
+  $('#guestLoginBtn').addEventListener('click', function () {
+    if (window.FxAccount && window.FxAccount.openPanel) window.FxAccount.openPanel();
+  });
+
+  document.addEventListener('fx-account-change', function (e) {
+    var user = e.detail && e.detail.user;
+    if (user) {
+      if (guestReadonly) { guestReadonly = false; location.reload(); }
+      return;
+    }
+    if (guestChecked || guestReadonly) return;
+    guestChecked = true;
+    fetch('/api/public/home', { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (res) { if (res && res.ok && res.enabled) applyGuestHome(res); })
+      .catch(function () {});
+  });
+
   /* ---------------- 启动 ---------------- */
 
   loadProfile();
@@ -5171,6 +5837,7 @@
       localStorage.setItem(PROMPTED_KEY, '1');
       if (!profile.name) {
         setTimeout(function () {
+          if (guestReadonly) return;
           if (!$('#profileModal').classList.contains('hidden')) return;
           if ($$('.modal-backdrop:not(.hidden)').length) return;
           openProfile();
@@ -5180,6 +5847,6 @@
   } catch (e) {}
 })();
 </script>
-<script src="sync.js"></script>
+<script src="sync.js?v=20261215-1"></script>
 </body>
 </html>

@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>共享内容 · 工具工坊</title>
+<style>
+  * { box-sizing: border-box; }
+  :root { --bg:#f4f5fa; --surface:#fff; --surface-2:#f7f8fc; --text:#111827; --muted:#6b7280; --border:#e4e7ef; --accent:#6366f1; --accent-2:#8b5cf6; --danger:#e5484d; }
+  [data-theme="dark"] { --bg:#0b0e14; --surface:#12161f; --surface-2:#171c27; --text:#e8ecf4; --muted:#8b93a7; --border:#232a38; --accent:#818cf8; --accent-2:#a78bfa; }
+  body { margin:0; font-family:"Inter","PingFang SC","Microsoft YaHei",system-ui,sans-serif; background:var(--bg); color:var(--text); }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 20px 16px 60px; }
+  .top { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
+  h1 { font-size:20px; margin:0; }
+  .sub { color:var(--muted); font-size:12px; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; font:inherit; font-size:12.5px; font-weight:600;
+    padding:7px 12px; border-radius:9px; border:1px solid var(--border); background:var(--surface); color:var(--text); cursor:pointer; text-decoration:none; }
+  .btn:hover { background:var(--surface-2); }
+  .btn.primary { background:linear-gradient(135deg,var(--accent),var(--accent-2)); color:#fff; border-color:transparent; }
+  .btn:disabled { opacity:.55; cursor:not-allowed; }
+  .card { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:16px 18px; margin-bottom:14px; }
+  .card h2 { font-size:16px; margin:0 0 6px; }
+  .chip { display:inline-block; background:var(--surface-2); color:var(--accent); border:1px solid var(--border); border-radius:6px; padding:1px 8px; font-size:11px; margin:0 4px 6px 0; }
+  .desc { font-size:13px; color:var(--text); margin:6px 0 10px; }
+  .links a { display:block; font-size:12.5px; color:var(--accent); word-break:break-all; margin:4px 0; }
+  .actions { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
+  .article { white-space:pre-wrap; word-break:break-word; font-size:14px; line-height:1.9; background:var(--surface-2);
+    border:1px solid var(--border); border-radius:12px; padding:16px 18px; margin-top:12px; max-height:60vh; overflow:auto; }
+  .article img, .imgline { display:block; width:auto; height:auto; max-width:100%; max-height:320px; object-fit:contain;
+    border-radius:10px; border:1px solid var(--border); margin:12px auto; cursor:zoom-in; }
+  .comments { margin-top:12px; border-top:1px solid var(--border); padding-top:12px; }
+  .comment { display:flex; gap:10px; padding:8px 0; }
+  .avatar { width:30px; height:30px; flex:none; border-radius:9px; display:grid; place-items:center; color:#fff; font-size:12px; font-weight:700; background:linear-gradient(135deg,var(--accent),var(--accent-2)); }
+  .avatar img { width:100%; height:100%; display:block; border-radius:inherit; object-fit:cover; }
+  .avatar-sm { width:20px; height:20px; border-radius:6px; font-size:10px; }
+  #who { display:inline-flex; align-items:center; gap:6px; }
+  .comment-head { font-size:12px; color:var(--muted); display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .comment-head strong { color:var(--text); font-size:12.5px; }
+  .comment p { margin:4px 0 0; font-size:13px; white-space:pre-wrap; word-break:break-word; }
+  .cform { margin-top:10px; }
+  textarea { width:100%; font:inherit; font-size:13px; color:var(--text); background:var(--surface-2); border:1px solid var(--border); border-radius:10px; padding:10px 12px; resize:vertical; }
+  textarea:focus { outline:none; border-color:var(--accent); }
+  .login-tip { font-size:12.5px; color:var(--muted); background:var(--surface-2); border:1px dashed var(--border); border-radius:10px; padding:12px; }
+  .msg { font-size:12.5px; min-height:18px; margin:8px 0; } .msg.err { color:var(--danger); } .msg.ok { color:#16a34a; }
+  .hidden { display:none !important; }
+  .empty { text-align:center; color:var(--muted); padding:40px 0; font-size:13px; }
+
+  /* 搜索栏：与主页搜索框保持一致 */
+  .toolbar { display:flex; align-items:center; gap:10px; margin-bottom:16px; }
+  .search { flex:1; min-width:0; display:flex; align-items:center; gap:8px; height:42px; padding:0 12px;
+    background:var(--surface); border:1px solid var(--border); border-radius:12px; color:var(--muted);
+    transition:border-color .18s, box-shadow .18s; }
+  .search:focus-within { border-color:var(--accent); box-shadow:0 0 0 3px rgba(99,102,241,.16); }
+  .search svg { width:17px; height:17px; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .search input { flex:1; min-width:0; height:100%; border:none; outline:none; background:transparent;
+    font:inherit; font-size:13.5px; color:var(--text); }
+  .search kbd { font:inherit; font-size:10.5px; color:var(--muted); padding:2px 6px; border-radius:6px;
+    border:1px solid var(--border); background:var(--surface-2); }
+  .select { height:42px; padding:0 30px 0 12px; border:1px solid var(--border); border-radius:12px;
+    background:var(--surface); color:var(--text); font:inherit; font-size:13px; font-weight:500;
+    cursor:pointer; outline:none; appearance:none;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat:no-repeat; background-position:right 10px center; }
+  .select:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(99,102,241,.16); }
+  @media (max-width: 560px) { .search kbd { display:none; } .select { font-size:12px; padding-right:26px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1 id="ownerTitle">共享内容</h1>
+    <span class="sub" id="count"></span>
+    <span style="flex:1"></span>
+    <span class="sub" id="who"></span>
+    <button class="btn" id="loginBtn">登录账号</button>
+  </div>
+  <div class="toolbar">
+    <div class="search">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="searchInput" type="search" placeholder="搜索工具名称、内容、标签或分类…" autocomplete="off">
+      <kbd>Ctrl K</kbd>
+    </div>
+    <select class="select" id="sortSelect" aria-label="排序方式">
+      <option value="updated">最近更新</option>
+      <option value="name">名称排序</option>
+    </select>
+  </div>
+  <div id="msg" class="msg"></div>
+  <div id="list"></div>
+</div>
+
+<script src="/sync.js?v=20261215-1"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (s) { return document.querySelector(s); };
+  var uid = location.pathname.split('/').filter(Boolean).pop() || '';
+  var tools = [];
+  var me = null;
+  try {
+    var theme = localStorage.getItem('tplStudio.theme');
+    if (theme) document.documentElement.dataset.theme = theme;
+  } catch (e) {}
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function fmt(ms) { return ms ? new Date(ms).toLocaleString('zh-CN', { hour12: false }) : ''; }
+  function msg(t, k) { var m = $('#msg'); m.textContent = t || ''; m.className = 'msg ' + (k || ''); }
+
+  function isImageUrl(u) {
+    if (!u || /\s/.test(u)) return false;
+    if (/^\/uploads\/[^\s]+$/i.test(u)) return true;
+    return /^https?:\/\/[^\s]+$/i.test(u) && /\.(jpe?g|png|gif|webp|bmp|svg)(\?[^\s]*)?$/i.test(u);
+  }
+  function articleImg(url, alt) {
+    return '<img src="' + esc(url) + '" alt="' + esc(alt || '图片') + '" loading="lazy">';
+  }
+  function renderArticle(body) {
+    return String(body || '').split('\n').map(function (line) {
+      var t = line.trim();
+      var md = t.match(/^!\[([^\]]*)\]\((\S+)\)$/);
+      if (md && isImageUrl(md[2])) return articleImg(md[2], md[1]);
+      if (isImageUrl(t)) return articleImg(t, '');
+      return esc(line).replace(/!\[([^\]]*)\]\((\S+)\)/g, function (m, alt, url) {
+        return isImageUrl(url) ? articleImg(url, alt) : m;
+      }) + '\n';
+    }).join('');
+  }
+
+  function commentHtml(c) {
+    var name = c.user || '访客';
+    var av = c.avatar
+      ? '<img src="' + esc(c.avatar) + '" alt="">'
+      : esc(String(name).charAt(0).toUpperCase());
+    return '<div class="comment"><span class="avatar">' + av + '</span>'
+      + '<div><div class="comment-head"><strong>' + esc(name) + '</strong>'
+      + (c.seq ? '<span>#' + esc(c.seq) + '</span>' : '')
+      + '<time>' + esc(fmt(c.createdAt)) + '</time></div><p>' + esc(c.text) + '</p></div></div>';
+  }
+
+  var keyword = '';
+  var sortBy = 'updated';
+  function visibleList() {
+    var k = keyword.trim().toLowerCase();
+    var rows = tools.map(function (t, i) { return { t: t, i: i }; });
+    if (k) {
+      rows = rows.filter(function (r) {
+        var t = r.t;
+        var hay = [t.title, t.category, t.creator, t.description, (t.tags || []).join(' '), t.body]
+          .join(' ').toLowerCase();
+        return hay.indexOf(k) >= 0;
+      });
+    }
+    if (sortBy === 'name') {
+      rows.sort(function (a, b) { return String(a.t.title || '').localeCompare(String(b.t.title || ''), 'zh-CN'); });
+    } else {
+      rows.sort(function (a, b) { return Number(b.t.updatedAt || 0) - Number(a.t.updatedAt || 0); });
+    }
+    return rows;
+  }
+
+  function commentAllowed() {
+    if (!me) return true; // 未登录仍展示登录引导，服务端会要求先登录
+    try { return window.FxAccount.can('comment.create'); } catch (e) { return true; }
+  }
+
+  function render() {
+    var rows = visibleList();
+    if (!tools.length) {
+      $('#count').textContent = '';
+    } else if (keyword.trim()) {
+      $('#count').textContent = '找到 ' + rows.length + ' / ' + tools.length + ' 个工具';
+    } else {
+      $('#count').textContent = '共 ' + tools.length + ' 个工具';
+    }
+    $('#list').innerHTML = !tools.length ? '<div class="empty">暂无共享内容</div>'
+      : (!rows.length ? '<div class="empty">没有匹配「' + esc(keyword.trim()) + '」的工具</div>'
+      : rows.map(function (row) {
+      var t = row.t, i = row.i;
+      var dls = (t.downloadLinks && t.downloadLinks.length ? t.downloadLinks : (t.downloadUrl ? [t.downloadUrl] : []));
+      var comments = t.comments || [];
+      var canComment = t.commentsEnabled !== false;
+      var allowed = canComment && commentAllowed();
+      var commentHint = !canComment ? '<span class="sub">留言已关闭</span>'
+        : (allowed ? '' : '<span class="sub">当前角色无留言权限</span>');
+      return '<div class="card" data-i="' + i + '">'
+        + '<h2>' + esc(t.title || '未命名') + '</h2>'
+        + '<div class="sub">' + esc(t.category || '未分类') + ' · ' + esc(t.creator || '') + '</div>'
+        + '<div>' + (t.tags || []).map(function (x) { return '<span class="chip">' + esc(x) + '</span>'; }).join('') + '</div>'
+        + (t.description ? '<div class="desc">' + esc(t.description) + '</div>' : '')
+        + (dls.length ? '<div class="links">' + dls.map(function (u) { return '<a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(u) + '</a>'; }).join('') + '</div>' : '')
+        + '<div class="actions">'
+        + (t.body ? '<button class="btn primary" data-act="read">阅读文章</button>' : '')
+        + (allowed ? '<button class="btn" data-act="comments">留言（' + comments.length + '）</button>' : commentHint)
+        + '</div>'
+        + '<div class="article hidden" data-box="article">' + renderArticle(t.body) + '</div>'
+        + '<div class="comments hidden" data-box="comments">'
+        + '<div data-box="clist">' + (comments.length ? comments.map(commentHtml).join('') : '<div class="sub">还没有留言，来说两句吧。</div>') + '</div>'
+        + (allowed ? '<div class="cform" data-box="cform"></div>' : '')
+        + '</div></div>';
+    }).join(''));
+    renderForms();
+  }
+
+  function renderForms() {
+    var boxes = document.querySelectorAll('[data-box="cform"]');
+    Array.prototype.forEach.call(boxes, function (box, idx) {
+      if (!me) {
+        box.innerHTML = '<div class="login-tip">留言需要先登录账号（QQ 邮箱验证码）。<br><br>'
+          + '<button class="btn primary" data-act="login">登录账号后留言</button></div>';
+      } else {
+        var meName = me.name || me.email;
+        var meAv = me.avatar
+          ? '<span class="avatar avatar-sm"><img src="' + esc(me.avatar) + '" alt=""></span>'
+          : '<span class="avatar avatar-sm">' + esc(String(meName).charAt(0).toUpperCase()) + '</span>';
+        box.innerHTML = '<div class="sub" style="margin-bottom:6px;display:flex;align-items:center;gap:6px">' + meAv
+          + '<span>当前身份：' + esc(meName)
+          + (me.seq ? ' · 用户ID #' + esc(me.seq) : '') + '</span></div>'
+          + '<textarea rows="2" maxlength="300" placeholder="写下你的留言…"></textarea>'
+          + '<div class="actions"><button class="btn primary" data-act="send" data-i="' + idx + '">发布留言</button></div>';
+      }
+    });
+  }
+
+  function refreshUser() {
+    me = window.FxAccount && window.FxAccount.getUser ? window.FxAccount.getUser() : null;
+    if (me) {
+      var nm = me.name || me.email;
+      $('#who').innerHTML = (me.avatar
+        ? '<span class="avatar avatar-sm"><img src="' + esc(me.avatar) + '" alt=""></span>'
+        : '<span class="avatar avatar-sm">' + esc(String(nm).charAt(0).toUpperCase()) + '</span>')
+        + '<span>' + esc(nm + (me.seq ? ' · #' + me.seq : '')) + '</span>';
+    } else {
+      $('#who').textContent = '未登录';
+    }
+    $('#loginBtn').textContent = me ? '账号 / 退出' : '登录账号';
+    render();
+  }
+
+  $('#loginBtn').addEventListener('click', function () {
+    if (window.FxAccount && window.FxAccount.openPanel) window.FxAccount.openPanel();
+  });
+  document.addEventListener('fx-account-change', function () { refreshUser(); });
+
+  var searchInput = $('#searchInput');
+  searchInput.addEventListener('input', function () { keyword = searchInput.value; render(); });
+  searchInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { searchInput.value = ''; keyword = ''; render(); }
+  });
+  $('#sortSelect').addEventListener('change', function (e) { sortBy = e.target.value; render(); });
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'k') {
+      e.preventDefault(); searchInput.focus(); searchInput.select();
+    }
+  });
+
+  $('#list').addEventListener('click', function (e) {
+    var pic = e.target.closest('.article img');
+    if (pic && pic.getAttribute('src')) { window.open(pic.getAttribute('src'), '_blank', 'noopener'); return; }
+    var btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    var card = e.target.closest('.card');
+    var i = card ? parseInt(card.getAttribute('data-i'), 10) : -1;
+    var act = btn.getAttribute('data-act');
+    if (act === 'read') {
+      var art = card.querySelector('[data-box="article"]');
+      art.classList.toggle('hidden');
+      btn.textContent = art.classList.contains('hidden') ? '阅读文章' : '收起文章';
+    } else if (act === 'comments') {
+      card.querySelector('[data-box="comments"]').classList.toggle('hidden');
+    } else if (act === 'login') {
+      if (window.FxAccount && window.FxAccount.openPanel) window.FxAccount.openPanel();
+    } else if (act === 'send') {
+      var t = tools[i];
+      var textarea = card.querySelector('textarea');
+      var text = textarea ? textarea.value.trim() : '';
+      if (!me) { msg('请先登录账号再留言', 'err'); return; }
+      if (!text) { msg('请先输入留言内容', 'err'); return; }
+      btn.disabled = true;
+      fetch('/api/share/' + uid + '/comment', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tool_id: t.id, text: text })
+      }).then(function (r) {
+        return r.json().then(function (j) {
+          if (!r.ok || !j.ok) throw new Error(j.message || ('HTTP ' + r.status));
+          t.comments = t.comments || [];
+          t.comments.unshift(j.comment);
+          msg('留言已发布', 'ok');
+          render();
+          var el = document.querySelector('.card[data-i="' + i + '"] [data-box="comments"]');
+          if (el) el.classList.remove('hidden');
+        });
+      }).catch(function (err) {
+        btn.disabled = false;
+        msg(err.message || '留言失败', 'err');
+        if (/登录/.test(err.message || '') && window.FxAccount) window.FxAccount.openPanel();
+      });
+    }
+  });
+
+  fetch('/api/share/' + uid, { credentials: 'same-origin' })
+    .then(function (r) {
+      return r.json().then(function (j) {
+        if (!r.ok || !j.ok) throw new Error(j.message || ('HTTP ' + r.status));
+        tools = j.tools || [];
+        $('#ownerTitle').textContent = (j.owner && j.owner.name ? j.owner.name : '账号') + ' 的共享内容';
+        me = j.user || me;
+        render();
+        refreshUser();
+      });
+    })
+    .catch(function (e) {
+      $('#list').innerHTML = '<div class="empty">' + esc(e.message || '无法访问') + '</div>';
+    });
+})();
+</script>
+</body>
+</html>

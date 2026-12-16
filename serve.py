@@ -19,6 +19,7 @@
 import ast
 import base64
 import hashlib
+import html
 import io
 import json
 import os
@@ -41,6 +42,139 @@ except ImportError:
 import cloud
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+
+# ---------------- 本地图床 ----------------
+IMG_DIR = os.path.join(ROOT, "data", "images")
+IMG_EXT_MIME = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".bmp": "image/bmp",
+}
+IMG_MIME_EXT = {
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/gif": ".gif",
+    "image/webp": ".webp",
+    "image/bmp": ".bmp",
+}
+IMG_FORMAT_HINT = "仅支持 jpg / png / gif / webp / bmp 格式的图片"
+
+
+def image_ext(content_type: str, filename: str = "") -> str:
+    """根据 MIME 或文件名推断图片扩展名；不支持的格式返回空字符串。"""
+    ct = str(content_type or "").split(";", 1)[0].strip().lower()
+    if ct in IMG_MIME_EXT:
+        return IMG_MIME_EXT[ct]
+    ext = os.path.splitext(str(filename or ""))[1].lower()
+    if ext in IMG_EXT_MIME:
+        return ".jpg" if ext == ".jpeg" else ext
+    return ""
+
+
+def save_image(data: bytes, filename: str = "", content_type: str = "") -> str:
+    """保存图片到本地图床，返回生成的文件名；格式不支持或内容为空时抛 ValueError。"""
+    if not data:
+        raise ValueError("图片内容为空")
+    ext = image_ext(content_type, filename)
+    if not ext:
+        raise ValueError(IMG_FORMAT_HINT)
+    os.makedirs(IMG_DIR, exist_ok=True)
+    name = uuid.uuid4().hex + ext
+    with open(os.path.join(IMG_DIR, name), "wb") as fh:
+        fh.write(data)
+    return name
+
+
+def upload_file_path(name: str):
+    """把访问路径还原为图片文件路径；非法名称或格式返回 None（防止目录穿越）。"""
+    safe = os.path.basename(str(name or "").replace("\\", "/"))
+    if not safe or safe.startswith("."):
+        return None
+    ext = os.path.splitext(safe)[1].lower()
+    if ext not in IMG_EXT_MIME:
+        return None
+    return os.path.join(IMG_DIR, safe)
+
+
+def build_share_links(path: str, port: int, lan_ip: str, public_base: str = "") -> dict:
+    """生成图片的可分享链接（局域网 / 本机 / 公网）。"""
+    p = path if path.startswith("/") else "/" + path
+    base = str(public_base or "").strip().rstrip("/")
+    return {
+        "path": p,
+        "url": "http://%s:%d%s" % (lan_ip, int(port), p),
+        "local": "http://127.0.0.1:%d%s" % (int(port), p),
+        "public": (base + p) if base else "",
+    }
+
+
+def request_origin(h) -> str:
+    """按当前请求的 Host 生成访问源，兼容 nyat 等隧道 / 反向代理；本机访问返回空串。"""
+    try:
+        host = str(h.headers.get("Host") or "").strip()
+    except Exception:
+        return ""
+    if not host or not re.match(r"^[A-Za-z0-9.\-\[\]:_]+$", host):
+        return ""
+    if host.startswith("127.0.0.1") or host.startswith("localhost"):
+        return ""  # 本机访问时仍给出局域网/公网链接，便于手机打开
+    proto = str(h.headers.get("X-Forwarded-Proto") or "http").split(",")[0].strip()
+    if proto not in ("http", "https"):
+        proto = "http"
+    return proto + "://" + host
+
+
+def image_share_info(h, name: str) -> dict:
+    info = cloud.access_info(h)
+    links = build_share_links(
+        "/uploads/" + name, info["port"], "127.0.0.1", info.get("public", "")
+    )
+    lan = str(info.get("lan") or "").rstrip("/")
+    if lan:
+        links["url"] = lan + links["path"]
+    origin = request_origin(h)
+    links["here"] = (origin + links["path"]) if origin else ""
+    return links
+
+
+def list_images(limit: int = 200) -> list:
+    """列出图床中已上传的图片（按上传时间倒序）。"""
+    if not os.path.isdir(IMG_DIR):
+        return []
+    items = []
+    for name in os.listdir(IMG_DIR):
+        real = upload_file_path(name)
+        if not real or not os.path.isfile(real):
+            continue
+        try:
+            st = os.stat(real)
+        except OSError:
+            continue
+        items.append({
+            "name": os.path.basename(real),
+            "size": st.st_size,
+            "uploadedAt": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(st.st_mtime)),
+            "mtime": st.st_mtime,
+        })
+    items.sort(key=lambda it: it["mtime"], reverse=True)
+    return items[:limit]
+
+
+def delete_image(name: str) -> bool:
+    """删除一张图片；文件不存在或名称非法返回 False。"""
+    real = upload_file_path(name)
+    if not real or not os.path.isfile(real):
+        return False
+    try:
+        os.remove(real)
+    except OSError:
+        return False
+    return True
+
+
 
 UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -70,20 +204,43 @@ def _http_json(url, headers):
 
 def _refresh_mixin_key():
     """从 nav 接口取 wbi_img/sub_url，算出 32 位 mixin key"""
-    data = _http_json(
-        "https://api.bilibili.com/x/web-interface/nav",
-        {"User-Agent": UA, "Referer": "https://www.bilibili.com/"},
-    )
-    wbi = (data.get("data") or {}).get("wbi_img") or {}
-    img = wbi.get("img_url", "").rsplit("/", 1)[-1].split(".")[0]
-    sub = wbi.get("sub_url", "").rsplit("/", 1)[-1].split(".")[0]
-    if not img or not sub:
-        raise RuntimeError("wbi key 获取失败")
-    orig = img + sub
-    key = "".join(orig[i] for i in MIXIN_TAB)[:32]
-    _bili_keys["mixin"] = key
-    _bili_keys["ts"] = time.time()
-    return key
+    try:
+        # 增加更多请求头以提高成功率
+        headers = {
+            "User-Agent": UA,
+            "Referer": "https://www.bilibili.com/",
+            "Accept": "application/json, text/plain, */*",
+            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+        }
+        data = _http_json("https://api.bilibili.com/x/web-interface/nav", headers)
+
+        # 未登录时 nav 接口返回 code=-101（"账号未登录"），但 data.wbi_img 仍然有效，
+        # 足以计算 wbi 签名，不能因为 -101 直接判失败。旧的判断在这里直接抛错，
+        # 导致所有关键词搜索在重试 5 次后都变成 proxy HTTP 502。
+        wbi = (data.get("data") or {}).get("wbi_img") or {}
+        img = wbi.get("img_url", "").rsplit("/", 1)[-1].split(".")[0]
+        sub = wbi.get("sub_url", "").rsplit("/", 1)[-1].split(".")[0]
+        
+        if not img or not sub:
+            # 尝试备用方式：直接从 URL 提取（某些情况下返回完整 URL）
+            img_url = wbi.get("img_url", "")
+            sub_url = wbi.get("sub_url", "")
+            if img_url and sub_url:
+                img = img_url.rsplit("/", 1)[-1].split(".")[0]
+                sub = sub_url.rsplit("/", 1)[-1].split(".")[0]
+            
+            if not img or not sub:
+                raise RuntimeError("wbi key 获取失败：API 未返回 wbi_img 字段")
+        
+        orig = img + sub
+        key = "".join(orig[i] for i in MIXIN_TAB)[:32]
+        _bili_keys["mixin"] = key
+        _bili_keys["ts"] = time.time()
+        print(f"[bili] wbi key 刷新成功 ({len(key)} chars)")
+        return key
+    except Exception as e:
+        print(f"[bili] wbi key 刷新失败：{e}")
+        raise
 
 
 def _mixin_key():
@@ -144,6 +301,7 @@ def bili_search(keyword, page=1):
                 return data
             last_err = RuntimeError(data.get("message") or ("code %s" % data.get("code")))
             # code != 0（如 -412）→ 刷新 key 再试
+            print(f"[bili] 搜索返回 code={data.get('code')}, 尝试刷新 wbi key...")
             _refresh_mixin_key()
         except Exception as exc:  # noqa: BLE001
             last_err = exc
@@ -154,11 +312,34 @@ def bili_search(keyword, page=1):
                 pass
         time.sleep(0.25 + attempt * 0.25)
 
-    raise RuntimeError(str(last_err) if last_err else "unknown error")
+    # 提供更有意义的错误信息
+    err_msg = str(last_err) if last_err else "unknown error"
+    if "wbi" in err_msg.lower() or "key" in err_msg.lower():
+        raise RuntimeError(f"B 站搜索暂时不可用：wbi 签名获取失败。可能是 B 站 API 变更或风控。请确认 serve.py 正常启动，稍后再试。直接使用 BV 号播放不受影响。")
+    raise RuntimeError(err_msg)
 
 
 METING_SEARCH = "https://api.i-meto.com/meting/api?server=%s&type=search&id=%s"
 METING_SONG = "https://api.i-meto.com/meting/api?server=%s&type=song&id=%s"
+
+# i-meto / injahow 的 tencent 搜索长期返回空数组（Meting-API 本身不支持 tencent search），
+# 因此 QQ 音乐走官方 CGI：搜索拿 songmid，播放走 vkey 接口现取临时地址。
+TENCENT_SEARCH = (
+    "https://c.y.qq.com/soso/fcgi-bin/client_search_cp"
+    "?p=1&n=%d&w=%s&format=json"
+)
+TENCENT_VKEY = (
+    "https://c.y.qq.com/base/fcgi-bin/fcg_music_express_mobile3.fcg"
+    "?format=json&cid=205361747&uin=0&songmid=%s&filename=%s&guid=%s"
+)
+TENCENT_HEADERS = {
+    "User-Agent": UA,
+    "Referer": "https://y.qq.com/",
+    "Accept": "application/json, text/plain, */*",
+}
+# 匿名请求固定设备 id；vkey 与 guid 绑定，播放地址里的 guid 必须和取 vkey 时一致
+TENCENT_GUID = "126548448"
+
 _meting_cache = {}
 
 KUWO_SEARCH = (
@@ -892,8 +1073,64 @@ def qishui_play_url(track_id):
     return plain[0][2]
 
 
+def tencent_search(keyword, limit=20):
+    """QQ 音乐官方搜索 → 归一化为 i-meto 结构（stream 指向本地 vkey 播放代理）。"""
+    url = TENCENT_SEARCH % (int(limit), urllib.parse.quote(str(keyword)))
+    data = _http_json(url, TENCENT_HEADERS)
+    songs = ((data.get("data") or {}).get("song") or {}).get("list") or []
+    out = []
+    for it in songs:
+        mid = it.get("songmid") or ""
+        if not mid:
+            continue
+        singers = it.get("singer") or []
+        author = "、".join(str(s.get("name") or "") for s in singers if s.get("name"))
+        albummid = it.get("albummid") or ""
+        pic = ""
+        if albummid:
+            pic = "https://y.gtimg.cn/music/photo_new/T002R300x300M000" + albummid + ".jpg"
+        try:
+            dur = int(it.get("interval") or 0)
+        except (TypeError, ValueError):
+            dur = 0
+        out.append({
+            "title": it.get("songname") or "",
+            "author": author,
+            "songId": mid,
+            "stream": "/api/qq/play?songmid=" + urllib.parse.quote(mid),
+            "duration": dur,
+            "pic": pic,
+        })
+    return out
+
+
+def tencent_play_url(songmid, fmt="m4a"):
+    """解析 QQ 音乐真实音频地址；vkey 有时效，每次现取。"""
+    mid = str(songmid or "").strip()
+    if not mid:
+        raise RuntimeError("缺少 songmid")
+    filename = "C400" + mid + "." + fmt
+    url = TENCENT_VKEY % (
+        urllib.parse.quote(mid),
+        urllib.parse.quote(filename),
+        urllib.parse.quote(TENCENT_GUID),
+    )
+    data = _http_json(url, TENCENT_HEADERS)
+    payload = data.get("data") or {}
+    items = payload.get("items") or payload.get("midurlinfo") or []
+    vkey = (items[0].get("vkey") if items else "") or ""
+    if not vkey or vkey.upper() in ("DESC_NOT_AVAILABLE", "DESC_NO_SINGER"):
+        raise RuntimeError("QQ 音乐无法解析播放地址（该歌曲可能需要会员或已下架）")
+    return (
+        "https://dl.stream.qqmusic.qq.com/" + filename
+        + "?vkey=" + urllib.parse.quote(vkey)
+        + "&guid=" + urllib.parse.quote(TENCENT_GUID)
+        + "&uin=0&fromtag=66"
+    )
+
+
 def meting_search(server, keyword):
-    """代理搜索：酷我 / 咪咕 / 汽水走自建接口，其余走 i-meto（同源，规避浏览器跨域）"""
+    """代理搜索：酷我 / 咪咕 / 汽水 / QQ 音乐走自建接口，其余走 i-meto（同源，规避浏览器跨域）"""
     cache_key = (server, keyword)
     hit = _meting_cache.get(cache_key)
     if hit and time.time() - hit[0] < CACHE_TTL:
@@ -904,6 +1141,12 @@ def meting_search(server, keyword):
         data = migu_search(keyword)
     elif server == "qishui":
         data = qishui_search(keyword)
+    elif server == "tencent":
+        # i-meto 的 tencent search 固定返回 []，改走 QQ 官方 CGI
+        data = tencent_search(keyword)
+        if not data:
+            url = METING_SEARCH % (urllib.parse.quote(server), urllib.parse.quote(keyword))
+            data = _http_json(url, {"User-Agent": UA, "Accept": "application/json, text/plain, */*"})
     else:
         url = METING_SEARCH % (urllib.parse.quote(server), urllib.parse.quote(keyword))
         data = _http_json(url, {"User-Agent": UA, "Accept": "application/json, text/plain, */*"})
@@ -979,6 +1222,13 @@ def resolve_download_url(raw_url, quality):
             if quality != "standard":
                 note = "汽水音源暂不支持音质选择，已按默认音质下载"
             return qishui_play_url(track_id), note
+        if p.path == "/api/qq/play":
+            songmid = q.get("songmid", [""])[0]
+            if not songmid:
+                raise RuntimeError("缺少 QQ 音乐 songmid")
+            if quality != "standard":
+                note = "QQ 音乐音源暂不支持音质选择，已按默认音质下载"
+            return tencent_play_url(songmid), note
         raise RuntimeError("不支持的下载来源：" + p.path)
     if not raw_url.startswith(("http://", "https://")):
         raise RuntimeError("无效的下载地址")
@@ -1035,7 +1285,7 @@ class Handler(SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header("Access-Control-Allow-Origin", "*")
         # 页面本身不缓存，避免改完代码后浏览器仍用旧版 index.html
-        path = getattr(self, "path", "")
+        path = getattr(self, "path", "").split("?", 1)[0]
         if path.endswith((".html", ".js", ".css")) or path == "/" or path.startswith("/?"):
             self.send_header("Cache-Control", "no-store, must-revalidate")
         super().end_headers()
@@ -1056,10 +1306,165 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _forbidden_page(self, message):
+        body = ("<!doctype html><html lang='zh-CN'><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
+                "<title>无权访问 · 工具工坊</title><body style='font-family:system-ui;padding:40px;line-height:1.8'>"
+                "<h2>无权访问此页面</h2><p>" + html.escape(str(message or "当前账号没有所需权限")) +
+                "</p><a href='/index.html'>返回工具工坊</a></body></html>").encode("utf-8")
+        self.send_response(403)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _check_page_access(self, path):
+        user = cloud.user_from_handler(self)
+        if not user:
+            return True
+        menu = {"/": "home", "/index.html": "home", "/music.html": "music",
+                "/payment.html": "images", "/share.html": "share", "/admin.html": "admin"}.get(path)
+        if not menu:
+            return True
+        try:
+            cloud.require_menu(user, menu)
+            if path == "/admin.html" and not (cloud.has_action(user, "sync.manage") or cloud.has_action(user, "permission.manage")):
+                raise cloud.CloudError("管理中心需要同步管理或权限管理操作权限", 403)
+        except cloud.CloudError as exc:
+            self._forbidden_page(str(exc))
+            return False
+        return True
+
+    def _check_api_access(self, user, kind, key):
+        if not user:
+            return True
+        try:
+            if kind == "menu":
+                cloud.require_menu(user, key)
+            else:
+                cloud.require_action(user, key)
+        except cloud.CloudError as exc:
+            self._send_json(cloud._cloud_error_body(exc), exc.status)
+            return False
+        return True
+
+    def _serve_share(self, uid):
+        uid = "".join(ch for ch in str(uid or "") if ch.isalnum())
+        if not uid:
+            self._send_json({"ok": False, "message": "not found"}, 404)
+            return
+        user = cloud.user_from_handler(self)
+        if user:
+            try:
+                cloud.require_menu(user, "share")
+            except cloud.CloudError as exc:
+                self._forbidden_page(str(exc))
+                return
+        if not cloud.can_access_public(self, uid):
+            self.send_response(403)
+            body = "<meta charset='utf-8'><body style='font-family:system-ui;padding:40px'>公共链接已关闭，仅已同步的关联账号可查看。</body>".encode("utf-8")
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        # 权限校验通过后输出分享页（阅读文章与留言由 share.html 调用 /api/share/<uid> 完成）
+        try:
+            with open(os.path.join(ROOT, "share.html"), "rb") as fh:
+                data = fh.read()
+        except OSError:
+            self._send_json({"ok": False, "message": "分享页缺失"}, 404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _serve_upload(self, name):
+        real = upload_file_path(name)
+        if not real or not os.path.isfile(real):
+            self._send_json({"ok": False, "message": "图片不存在"}, 404)
+            return
+        # 公共链接规则：优先图片归属账号的专属配置，未配置则保持原有公开访问
+        if not cloud.can_access_public(self, cloud.image_owner(name)):
+            self._send_json({"ok": False, "message": "公共链接已关闭，仅已同步的关联账号可查看"}, 403)
+            return
+        try:
+            with open(real, "rb") as fh:
+                data = fh.read()
+        except OSError as exc:  # noqa: BLE001
+            self._send_json({"ok": False, "message": "图片读取失败：" + str(exc)}, 500)
+            return
+        ext = os.path.splitext(real)[1].lower()
+        self.send_response(200)
+        self.send_header("Content-Type", IMG_EXT_MIME.get(ext, "application/octet-stream"))
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+
+    def do_DELETE(self):
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/api/upload":
+            user = cloud.user_from_handler(self)
+            if not self._check_api_access(user, "action", "image.delete"):
+                return
+            qs = urllib.parse.parse_qs(parsed.query)
+            name = (qs.get("name", [""])[0] or "").strip()
+            if not name:
+                self._send_json({"ok": False, "message": "缺少图片名称"}, 400)
+                return
+            if not delete_image(name):
+                self._send_json({"ok": False, "message": "图片不存在或无法删除"}, 404)
+                return
+            self._send_json({"ok": True, "name": os.path.basename(name)}, 200)
+            return
+        self._send_json({"ok": False, "message": "not found"}, 404)
+
     def do_POST(self):
         if cloud.dispatch(self, "POST"):
             return
         parsed = urllib.parse.urlparse(self.path)
+
+        if parsed.path == "/api/upload":
+            user = cloud.user_from_handler(self)
+            if not self._check_api_access(user, "action", "image.upload"):
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = 0
+            if length <= 0:
+                self._send_json({"ok": False, "message": "图片内容为空"}, 400)
+                return
+            try:
+                data = self.rfile.read(length)
+            except Exception as exc:  # noqa: BLE001
+                self._send_json({"ok": False, "message": "读取上传内容失败：" + str(exc)}, 400)
+                return
+            qs = urllib.parse.parse_qs(parsed.query)
+            name = (qs.get("name", [""])[0] or "").strip()
+            if not name:
+                name = urllib.parse.unquote(self.headers.get("X-File-Name") or "")
+            try:
+                stored = save_image(data, name, self.headers.get("Content-Type") or "")
+            except ValueError as exc:
+                self._send_json({"ok": False, "message": str(exc)}, 400)
+                return
+            except Exception as exc:  # noqa: BLE001
+                self._send_json({"ok": False, "message": "保存失败：" + str(exc)}, 500)
+                return
+            payload = {"ok": True, "name": stored}
+            user = cloud.user_from_handler(self)
+            cloud.set_image_owner(stored, user["id"] if user else "")
+            payload.update(image_share_info(self, stored))
+            self._send_json(payload, 200)
+            return
         if parsed.path == "/api/qishui/qr/new":
             qs = urllib.parse.parse_qs(parsed.query)
             force = qs.get("force", ["0"])[0] == "1"
@@ -1147,6 +1552,26 @@ class Handler(SimpleHTTPRequestHandler):
             return
         parsed = urllib.parse.urlparse(self.path)
 
+        if not self._check_page_access(parsed.path):
+            return
+        if parsed.path.startswith("/share/"):
+            self._serve_share(parsed.path[len("/share/"):].strip("/"))
+            return
+
+        if parsed.path.startswith("/uploads/"):
+            self._serve_upload(parsed.path[len("/uploads/"):])
+            return
+
+        if parsed.path == "/api/images":
+            user = cloud.user_from_handler(self)
+            if not self._check_api_access(user, "menu", "images"):
+                return
+            images = list_images()
+            for item in images:
+                item.update(image_share_info(self, item["name"]))
+            self._send_json({"ok": True, "images": images}, 200)
+            return
+
         if parsed.path == "/api/bili/search":
             qs = urllib.parse.parse_qs(parsed.query)
             keyword = (qs.get("keyword", [""])[0] or "").strip()
@@ -1202,6 +1627,23 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             try:
                 real = kuwo_play_url(rid)
+            except Exception as exc:  # noqa: BLE001
+                self._send_json({"code": -1, "message": str(exc)}, 502)
+                return
+            self.send_response(302)
+            self.send_header("Location", real)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+
+        if parsed.path == "/api/qq/play":
+            qs = urllib.parse.parse_qs(parsed.query)
+            songmid = (qs.get("songmid", [""])[0] or "").strip()
+            if not songmid:
+                self._send_json({"code": -1, "message": "missing songmid"}, 400)
+                return
+            try:
+                real = tencent_play_url(songmid)
             except Exception as exc:  # noqa: BLE001
                 self._send_json({"code": -1, "message": str(exc)}, 502)
                 return
@@ -1278,6 +1720,7 @@ def main():
         except ValueError:
             pass
     server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    cloud.start_scheduler()  # 自动同步调度器 + 顺序用户 ID 初始化
     print("工具工坊已启动: http://127.0.0.1:%d/index.html" % port)
     print("局域网访问:    http://%s:%d/index.html" % (cloud._lan_ip(), port))
     print("B站搜索代理:   http://127.0.0.1:%d/api/bili/search?keyword=晴天" % port)

@@ -1,5 +1,6 @@
 /flowus.html
 /data/cloud/
+/data/images/
 *.pem
 .env
 

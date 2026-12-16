@@ -15,6 +15,7 @@
     'tplStudio.music.settings',
     'tplStudio.music.favorites',
     'tplStudio.music.favMeta',
+    'tplStudio.music.playlists',
     'tplStudio.music.onlineConfig',
     'tplStudio.pay.accounts',
     'tplStudio.pay.records',
@@ -64,7 +65,91 @@
     try { return localStorage.getItem(key); } catch (e) { return null; }
   }
 
+  // ---------- 账号数据隔离 ----------
+  // 同一浏览器切换账号时，把本地同步数据按账号暂存/恢复，避免上一个账号的
+  // 音乐库、收藏、歌单等出现在另一个账号下。
+  var SCOPE_KEY = 'tplStudio.scope.active';
+
+  function readScopeSnapshot(scope) {
+    try { return JSON.parse(localGet(SCOPE_KEY + '.' + scope) || 'null'); } catch (e) { return null; }
+  }
+  function saveScopeSnapshot(scope) {
+    var values = {};
+    SYNC_KEYS.forEach(function (k) {
+      var v = localGet(k);
+      if (v !== null) values[k] = v;
+    });
+    try {
+      origSet.call(localStorage, SCOPE_KEY + '.' + scope, JSON.stringify({ values: values, meta: getMeta() }));
+    } catch (e) {}
+  }
+  // 返回值：0=无需切换，1=已恢复该账号本地快照，2=已切换但无快照
+  // adopt=false 时若目标数据域没有快照，会清空当前本地数据，避免把其他账号的数据带过去
+  function switchScope(next, adopt) {
+    next = String(next || 'guest');
+    var active = localGet(SCOPE_KEY);
+    if (!active) {
+      try { origSet.call(localStorage, SCOPE_KEY, 'guest'); } catch (e) {}
+      active = 'guest';
+    }
+    if (active === next) return 0;
+    saveScopeSnapshot(active);
+    try { origSet.call(localStorage, SCOPE_KEY, next); } catch (e) {}
+    var snap = readScopeSnapshot(next);
+    if (!snap || !snap.values) {
+      setMeta({});
+      if (!adopt) {
+        SYNC_KEYS.forEach(function (k) {
+          try { origRemove.call(localStorage, k); } catch (e) {}
+        });
+      }
+      return 2;
+    }
+    SYNC_KEYS.forEach(function (k) {
+      try { origRemove.call(localStorage, k); } catch (e) {}
+    });
+    Object.keys(snap.values).forEach(function (k) {
+      if (SYNC_KEYS.indexOf(k) >= 0 && typeof snap.values[k] === 'string') {
+        try { origSet.call(localStorage, k, snap.values[k]); } catch (e) {}
+      }
+    });
+    setMeta(snap.meta && typeof snap.meta === 'object' ? snap.meta : {});
+    return 1;
+  }
+
   // ---------- 同步 ----------
+  // 进行中的请求计数：刷新页面前先等它们结束，避免 ERR_ABORTED
+  var inflight = 0;
+  function request(url, opts) {
+    opts = opts || {};
+    // GET 请求允许在页面卸载后继续完成，避免切后台/刷新时被浏览器中断
+    if (!opts.body) {
+      opts.keepalive = true;
+    } else {
+      // 小于 60KB 的推送同样设置 keepalive（超出浏览器 keepalive 上限会失败）
+      try {
+        if (new TextEncoder().encode(opts.body).length <= 60000) opts.keepalive = true;
+      } catch (e) {}
+    }
+    inflight++;
+    return fetch(url, opts).then(function (r) { return r.json(); }).then(function (json) {
+      inflight--;
+      return json;
+    }, function (err) {
+      inflight--;
+      throw err;
+    });
+  }
+  function reloadWhenIdle() {
+    var waited = 0;
+    function tick() {
+      if (inflight <= 0 || waited >= 6000) { location.reload(); return; }
+      waited += 300;
+      setTimeout(tick, 300);
+    }
+    tick();
+  }
+
   function schedulePush() {
     if (state.timer) clearTimeout(state.timer);
     state.timer = setTimeout(function () { state.timer = 0; push(); }, 1200);
@@ -80,12 +165,12 @@
       items[k] = { v: localGet(k), ts: ts };
     });
     if (!Object.keys(items).length) return Promise.resolve();
-    return fetch('/api/sync', {
+    return request('/api/sync', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ items: items })
-    }).then(function (r) { return r.json(); }).then(function (res) {
+    }).then(function (res) {
       if (!res || !res.ok) throw new Error((res && res.message) || '同步失败');
       state.lastSync = Date.now();
       render();
@@ -98,13 +183,15 @@
 
   function fullSync() {
     if (!state.user || state.syncing) return Promise.resolve();
+    var previousPermissions = permissionSignature(state.user);
     state.syncing = true;
     render();
-    return fetch('/api/sync', { credentials: 'same-origin' })
-      .then(function (r) { return r.json(); })
+    return request('/api/sync', { credentials: 'same-origin' })
       .then(function (res) {
         if (!res || !res.ok) throw new Error((res && res.message) || '同步失败');
         state.access = res.access || state.access;
+        if (res.user) state.user = res.user;
+        if (permissionSignature(state.user) !== previousPermissions) publishAccount();
         var items = res.items || {};
         var meta = getMeta();
         var applied = 0;
@@ -125,9 +212,11 @@
         setMeta(meta);
         state.syncing = false;
         if (applied > 0) {
+          // 取消待发的推送，避免刷新页面时把进行中的请求中断（ERR_ABORTED）
+          if (state.timer) { clearTimeout(state.timer); state.timer = 0; }
           // 立刻刷新，避免页面用内存里的旧数据覆盖刚写入的云端数据
           try { sessionStorage.setItem('fxacc.justSynced', '1'); } catch (e) {}
-          location.reload();
+          reloadWhenIdle();
           return;
         }
         return push().then(function () {
@@ -144,7 +233,7 @@
 
   // ---------- 接口 ----------
   function api(path, body) {
-    return fetch(path, {
+    return request(path, {
       method: body ? 'POST' : 'GET',
       credentials: 'same-origin',
       headers: body ? { 'Content-Type': 'application/json' } : {},
@@ -155,16 +244,43 @@
         throw new Error('无法连接本地服务，请确认 serve.py 已启动并访问 http://127.0.0.1:30461');
       }
       throw err;
-    }).then(function (r) { return r.json(); });
+    });
   }
 
-  // 对外暴露账号状态，供页面判断管理员权限
+  function can(action) {
+    if (!state.user) return ['tool.use', 'tool.favorite', 'comment.create'].indexOf(action) >= 0;
+    var actions = state.user.actions || [];
+    return state.user.is_admin || actions.indexOf('*') >= 0 || actions.indexOf(action) >= 0;
+  }
+
+  function canMenu(menu) {
+    if (!state.user) return menu !== 'admin';
+    var menus = state.user.menus || [];
+    return state.user.is_admin || menus.indexOf('*') >= 0 || menus.indexOf(menu) >= 0;
+  }
+
+  function permissionSignature(user) {
+    if (!user) return '';
+    return JSON.stringify([user.role_id || '', user.is_admin ? 1 : 0, user.menus || [], user.actions || []]);
+  }
+
+  // 对外暴露账号状态与统一权限判断，页面不自行推断管理员身份
   function publishAccount() {
     try {
       window.FxAccount = {
         getUser: function () { return state.user; },
         isAdmin: function () { return !!(state.user && state.user.is_admin); },
-        refresh: refreshMe
+        can: can,
+        canMenu: canMenu,
+        getRole: function () {
+          return state.user ? { id: state.user.role_id || '', name: state.user.role_name || '' } : null;
+        },
+        getPermissions: function () {
+          return state.user ? { menus: (state.user.menus || []).slice(), actions: (state.user.actions || []).slice() }
+            : { menus: [], actions: [] };
+        },
+        refresh: refreshMe,
+        openPanel: function () { togglePanel(true); }
       };
       document.dispatchEvent(new CustomEvent('fx-account-change', { detail: { user: state.user } }));
     } catch (e) {}
@@ -177,12 +293,19 @@
         state.user = res.user || null;
         state.access = res.access || null;
         if (state.user) {
-          var owner = localGet(OWNER_KEY);
-          if (owner !== state.user.email) {
-            origSet.call(localStorage, OWNER_KEY, state.user.email);
-            setMeta({});
+          var prevOwner = localGet(OWNER_KEY);
+          var adopt = !prevOwner || prevOwner === state.user.email;
+          origSet.call(localStorage, OWNER_KEY, state.user.email);
+          if (switchScope(state.user.id || state.user.email, adopt)) {
+            publishAccount();
+            location.reload();
+            return;
           }
           fullSync();
+        } else if (switchScope('guest', false)) {
+          publishAccount();
+          location.reload();
+          return;
         }
       }
       publishAccount();
@@ -209,6 +332,15 @@
     'background:var(--surface,#fff);color:var(--text,#111827);border:1px solid var(--border,#e4e7ef);border-radius:16px;',
     'box-shadow:0 24px 60px -24px rgba(17,24,39,.55);padding:16px;font-size:13px;line-height:1.55;display:none}',
     '.fxacc-panel.show{display:block}',
+    '.fxacc-profile{display:flex;gap:10px;align-items:flex-start;margin:2px 0 10px}',
+    '.fxacc-avatar{position:relative;width:52px;height:52px;flex:none;border:none;border-radius:14px;overflow:hidden;cursor:pointer;padding:0;',
+    'display:grid;place-items:center;color:#fff;font-size:20px;font-weight:700;background:linear-gradient(135deg,var(--accent,#6366f1),var(--accent-2,#8b5cf6))}',
+    '.fxacc-avatar img{width:100%;height:100%;object-fit:cover;display:block}',
+    '.fxacc-avatar-tip{position:absolute;left:0;right:0;bottom:0;font-size:10px;font-weight:600;text-align:center;padding:2px 0;',
+    'background:rgba(17,24,39,.62);color:#fff}',
+    '.fxacc-pinfo{flex:1;min-width:0}',
+    '.fxacc-file{display:none}',
+    '.fxacc-btn img{width:100%;height:100%;object-fit:cover;border-radius:50%}',
     '.fxacc-head{display:flex;align-items:center;gap:8px;margin-bottom:10px}',
     '.fxacc-head strong{font-size:14px}',
     '.fxacc-head .fxacc-x{margin-left:auto;border:none;background:transparent;color:var(--muted,#6b7280);cursor:pointer;font-size:16px;line-height:1}',
@@ -270,10 +402,13 @@
   }
 
   function render() {
-    if (!root) return;
-    root.className = 'fxacc-btn' + (state.user ? ' on' : '');
-    root.title = state.user ? ('已登录 ' + state.user.email) : '账号与同步';
-    root.innerHTML = (state.user ? ICON_USER + '<span class="fxacc-dot"></span>' : ICON_USER);
+    if (root) {
+      root.className = 'fxacc-btn' + (state.user ? ' on' : '');
+      root.title = state.user ? ('已登录 ' + (state.user.name || '') + ' ' + state.user.email) : '账号与同步';
+      root.innerHTML = (state.user
+        ? (state.user.avatar ? '<img src="' + esc(state.user.avatar) + '" alt="">' : ICON_USER) + '<span class="fxacc-dot"></span>'
+        : ICON_USER);
+    }
     if (!panel) return;
 
     var access = state.access || {};
@@ -283,12 +418,32 @@
     if (!HTTP_OK) {
       html += '<div class="fxacc-hint">当前是以本地文件方式打开，账号同步需要启动 serve.py 后通过 http://127.0.0.1:30461 访问。</div>';
     } else if (state.user) {
+      var nameText = state.user.name || state.user.email.split('@')[0];
+      var avHtml = state.user.avatar
+        ? '<img src="' + esc(state.user.avatar) + '" alt="">'
+        : esc(String(nameText).charAt(0).toUpperCase());
+      html += '<div class="fxacc-profile">'
+        + '<button type="button" class="fxacc-avatar" data-act="pickAvatar" title="上传 / 更换头像">' + avHtml
+        + '<span class="fxacc-avatar-tip">更换</span></button>'
+        + '<div class="fxacc-pinfo">'
+        + '<div class="fxacc-row" style="padding:0"><span>用户名（所有访客可见）</span></div>'
+        + '<div class="fxacc-field" style="margin:4px 0 0">'
+        + '<input class="fxacc-input" data-field="name" maxlength="24" placeholder="设置用户名" value="' + esc(state.user.name || '') + '">'
+        + '<button class="fxacc-btn2 primary" data-act="saveName">保存</button>'
+        + '</div></div>'
+        + '<input type="file" accept="image/*" data-field="avatarFile" class="fxacc-file">'
+        + '</div>';
       html += '<div class="fxacc-row"><span>账号</span><b>' + esc(state.user.email) + (state.user.is_admin ? ' · 管理员' : '') + '</b></div>';
-      html += '<div class="fxacc-row"><span>状态</span><b>' + (state.syncing ? '同步中…' : (state.err ? '待重试' : '已同步')) + '</b></div>';
-      html += '<div class="fxacc-row"><span>上次同步</span><b>' + timeText(state.lastSync) + '</b></div>';
+      html += '<div class="fxacc-row"><span>用户ID</span><b>#' + esc(state.user.seq || state.user.id || '-') + '</b></div>';
+      html += '<div class="fxacc-row"><span>角色</span><b>' + esc(state.user.role_name || '普通用户') + '</b></div>';
+      html += '<div class="fxacc-row"><span>状态</span><b data-dyn="status">' + (state.syncing ? '同步中…' : (state.err ? '待重试' : '已同步')) + '</b></div>';
+      html += '<div class="fxacc-row"><span>上次同步</span><b data-dyn="last">' + timeText(state.lastSync) + '</b></div>';
       html += '<div class="fxacc-field" style="margin-top:10px">';
       html += '<button class="fxacc-btn2 primary" style="flex:1" data-act="sync">立即同步</button>';
       html += '<button class="fxacc-btn2" data-act="logout">退出登录</button></div>';
+      if (canMenu('admin') && (can('sync.manage') || can('permission.manage'))) {
+        html += '<a class="fxacc-btn2 block" href="/admin.html" data-act="admin" style="margin-top:8px;display:block;text-align:center;text-decoration:none">管理中心（权限 / 同步）</a>';
+      }
       if (access.lan) {
         html += '<div class="fxacc-sep"></div><div class="fxacc-hint" style="margin:0">手机访问（同一 WiFi 扫码）</div>';
         html += '<div class="fxacc-qr"><img alt="二维码" src="/api/qr?text=' + encodeURIComponent(access.lan + '/index.html') + '"></div>';
@@ -309,11 +464,31 @@
       html += '<div class="fxacc-msg' + (state.msgKind ? ' ' + state.msgKind : '') + '">' + esc(state.msg || '') + '</div>';
     }
 
+    // 结构没变就只更新状态文字，避免重写 DOM 把二维码图片销毁重建（会产生 ERR_ABORTED）
+    var sig = [HTTP_OK, state.user ? state.user.email : '', state.user ? (state.user.name || '') : '',
+      state.user ? (state.user.avatar || '') : '', !!(state.user && state.user.is_admin),
+      state.user ? (state.user.role_name || '') : '', permissionSignature(state.user),
+      access.lan || '', access.public || ''].join('|');
+    msgBox = panel.querySelector('.fxacc-msg');
+    if (panel.__sig === sig) {
+      var st = panel.querySelector('[data-dyn="status"]');
+      if (st) st.textContent = state.syncing ? '同步中…' : (state.err ? '待重试' : '已同步');
+      var lt = panel.querySelector('[data-dyn="last"]');
+      if (lt) lt.textContent = timeText(state.lastSync);
+      setMsg(state.msg || '', state.msgKind || '');
+      return;
+    }
+    panel.__sig = sig;
     panel.innerHTML = html;
     msgBox = panel.querySelector('.fxacc-msg');
 
+    var fileInput = panel.querySelector('[data-field="avatarFile"]');
+    if (fileInput) {
+      fileInput.addEventListener('change', function () { pickAvatarFile(fileInput); });
+    }
+
     panel.querySelectorAll('[data-act]').forEach(function (b) {
-      b.addEventListener('click', function () {
+      b.addEventListener('click', function (e) {
         var act = b.getAttribute('data-act');
         if (act === 'close') togglePanel(false);
         else if (act === 'sync') { setMsg(''); state.err = ''; fullSync(); }
@@ -321,6 +496,16 @@
         else if (act === 'copy') copyText(b.getAttribute('data-url'));
         else if (act === 'code') sendCode(b);
         else if (act === 'login') doLogin();
+        else if (act === 'saveName') saveName();
+        else if (act === 'pickAvatar') { if (fileInput) fileInput.click(); }
+        else if (act === 'admin') {
+          // 主页内嵌同步管理视图；其他页面（音乐等）仍打开独立管理页
+          if (document.getElementById('adminView')) {
+            e.preventDefault();
+            togglePanel(false);
+            document.dispatchEvent(new CustomEvent('fx-open-admin'));
+          }
+        }
       });
     });
   }
@@ -389,8 +574,16 @@
       state.msg = '';
       state.msgKind = '';
       state.err = '';
+      var prev = localGet(OWNER_KEY);
       origSet.call(localStorage, EMAIL_KEY, state.user.email);
       origSet.call(localStorage, OWNER_KEY, state.user.email);
+      var adoptLocal = !prev || prev === state.user.email;
+      if (switchScope(state.user.id || state.user.email, adoptLocal)) {
+        publishAccount();
+        render();
+        location.reload();
+        return;
+      }
       setMeta({});
       publishAccount();
       render();
@@ -401,14 +594,72 @@
     });
   }
 
+  function saveName() {
+    var name = valueOf('name');
+    if (!name) { setMsg('请先输入用户名', 'err'); return; }
+    setMsg('正在保存…');
+    api('/api/account/profile', { name: name }).then(function (res) {
+      if (!res.ok) throw new Error(res.message || '保存失败');
+      state.user = res.user;
+      publishAccount();
+      render();
+      setMsg('用户名已保存，所有访客都能看到', 'ok');
+      toast('用户名已更新');
+    }).catch(function (err) {
+      setMsg(err.message, 'err');
+    });
+  }
+
+  // 头像上传：本地裁剪压缩为 160×160 的 JPEG 再保存，避免账号数据过大
+  function pickAvatarFile(input) {
+    var f = input.files && input.files[0];
+    input.value = '';
+    if (!f) return;
+    if (!/^image\//.test(f.type || '')) { setMsg('请选择图片文件', 'err'); return; }
+    var reader = new FileReader();
+    reader.onload = function () {
+      var img = new Image();
+      img.onload = function () {
+        var size = 160;
+        var canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        var ctx = canvas.getContext('2d');
+        var s = Math.min(img.width, img.height);
+        ctx.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size);
+        saveAvatar(canvas.toDataURL('image/jpeg', 0.85));
+      };
+      img.onerror = function () { setMsg('图片读取失败，请换一张', 'err'); };
+      img.src = reader.result;
+    };
+    reader.onerror = function () { setMsg('图片读取失败，请换一张', 'err'); };
+    reader.readAsDataURL(f);
+  }
+
+  function saveAvatar(dataUrl) {
+    setMsg('正在保存头像…');
+    api('/api/account/profile', { avatar: dataUrl }).then(function (res) {
+      if (!res.ok) throw new Error(res.message || '保存失败');
+      state.user = res.user;
+      publishAccount();
+      render();
+      setMsg('头像已更新，所有访客都能看到', 'ok');
+      toast('头像已更新');
+    }).catch(function (err) {
+      setMsg(err.message, 'err');
+    });
+  }
+
   function doLogout() {
     api('/api/auth/logout', {}).then(function () {
       state.user = null;
       state.err = '';
       state.lastSync = 0;
+      switchScope('guest');
       publishAccount();
       render();
       toast('已退出登录');
+      setTimeout(function () { location.reload(); }, 250);
     });
   }
 
@@ -423,15 +674,20 @@
     style.textContent = CSS;
     document.head.appendChild(style);
 
-    root = el('<button class="fxacc-btn" type="button">' + ICON_USER + '</button>');
+    // 页面若已有侧栏账号卡（#userBtn），不再额外显示右下角悬浮按钮
+    var hasSidebarCard = !!document.getElementById('userBtn');
+    if (!hasSidebarCard) {
+      root = el('<button class="fxacc-btn" type="button">' + ICON_USER + '</button>');
+      document.body.appendChild(root);
+      root.addEventListener('click', function () { togglePanel(); });
+    }
     panel = el('<div class="fxacc-panel" role="dialog" aria-label="账号与同步"></div>');
-    document.body.appendChild(root);
     document.body.appendChild(panel);
 
-    root.addEventListener('click', function () { togglePanel(); });
     document.addEventListener('click', function (e) {
       if (!state.open) return;
-      if (panel.contains(e.target) || root.contains(e.target)) return;
+      if (panel.contains(e.target)) return;
+      if (root && root.contains(e.target)) return;
       togglePanel(false);
     });
     document.addEventListener('keydown', function (e) {
@@ -448,9 +704,20 @@
       }
     } catch (e) {}
 
-    // 页面从后台回到前台时补一次同步
+    // 页面从后台回到前台时补一次同步（延迟触发，避免频繁切换窗口时请求被中断）
+    var visibleTimer = 0;
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden && state.user) fullSync();
+      if (visibleTimer) { clearTimeout(visibleTimer); visibleTimer = 0; }
+      if (document.hidden || !state.user) return;
+      visibleTimer = setTimeout(function () {
+        visibleTimer = 0;
+        if (!document.hidden && state.user) fullSync();
+      }, 1200);
+    });
+    // 页面卸载前取消待发的同步，避免新请求在刚发出时就被取消
+    window.addEventListener('pagehide', function () {
+      if (visibleTimer) { clearTimeout(visibleTimer); visibleTimer = 0; }
+      if (state.timer) { clearTimeout(state.timer); state.timer = 0; }
     });
   }
 
