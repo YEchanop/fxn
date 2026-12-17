@@ -1174,6 +1174,30 @@
   .music-playlist-hint { flex-basis: 100%; font-size: 11px; color: var(--muted); }
   .music-lib-addpl { flex: none; border: none; background: transparent; color: var(--muted); cursor: pointer; font-size: 15px; line-height: 1; padding: 2px 4px; border-radius: 4px; }
   .music-lib-addpl:hover { color: var(--accent); background: var(--surface-2); }
+  .music-pl-picker-list { display: flex; flex-direction: column; gap: 8px; max-height: min(46vh, 380px); overflow-y: auto; padding: 2px; }
+  .music-pl-picker-item {
+    display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
+    padding: 13px 14px; border: 1px solid var(--border); border-radius: 12px;
+    background: var(--surface-2); color: var(--text); cursor: pointer; font: inherit;
+  }
+  .music-pl-picker-item:hover:not(:disabled), .music-pl-picker-item:focus-visible {
+    border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--surface-2)); outline: none;
+  }
+  .music-pl-picker-item:disabled { cursor: default; opacity: .72; }
+  .music-pl-picker-icon { flex: none; width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: var(--surface); color: var(--accent); }
+  .music-pl-picker-main { flex: 1; min-width: 0; }
+  .music-pl-picker-name { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .music-pl-picker-meta { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
+  .music-pl-picker-state { flex: none; font-size: 12px; color: var(--accent); }
+  .music-pl-picker-empty { padding: 24px 12px; text-align: center; color: var(--muted); font-size: 13px; }
+  .music-pl-picker-new { display: flex; gap: 8px; margin-top: 14px; }
+  .music-pl-picker-new input { flex: 1; min-width: 0; }
+  .music-lib-removepl {
+    flex: none; border: 1px solid transparent; background: transparent; color: var(--muted);
+    cursor: pointer; font: inherit; font-size: 11px; line-height: 1; padding: 5px 6px;
+    border-radius: 6px; white-space: nowrap;
+  }
+  .music-lib-removepl:hover { color: var(--danger); background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 22%, transparent); }
   .music-lib-share { flex: none; border: none; background: transparent; color: var(--muted); cursor: pointer; font-size: 11px; padding: 3px 5px; border-radius: 4px; }
   .music-lib-share:hover { color: var(--accent); background: var(--surface-2); }
   .music-account-chip {
@@ -1831,7 +1855,7 @@
       <input type="text" class="music-playlist-name hidden" id="musicPlaylistName" maxlength="40" placeholder="歌单名称">
       <button type="button" class="btn primary hidden" id="musicPlaylistSaveName">保存</button>
       <button type="button" class="btn hidden" id="musicPlaylistCancelName">取消</button>
-      <span class="music-playlist-hint" id="musicPlaylistHint">点击歌曲右侧的 ＋ 把当前歌曲加入歌单</span>
+      <span class="music-playlist-hint" id="musicPlaylistHint">点击歌曲右侧的 ＋ 选择要加入的歌单</span>
     </div>
     <div class="music-library-meta">
       <span id="musicLibTotal">共 0 首</span>
@@ -1843,6 +1867,47 @@
       <span class="hint muted">支持格式：mp3 / flac / wav / m4a / ogg / opus / ape 等</span>
       <button type="button" class="btn btn-sm" id="musicLibDedupeBtn" data-permission="music.manage" title="按歌名 + 歌手移除重复曲目"><svg class="icon"><use href="#i-trash"/></svg>去重</button>
       <button type="button" class="btn btn-sm" id="musicLibRescanBtn" data-permission="music.manage">重新扫描</button>
+    </div>
+  </div>
+</div>
+
+<!-- 选择目标歌单模态框 -->
+<div class="modal-backdrop hidden" id="musicPlaylistPickerModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="musicPlaylistPickerTitle" tabindex="-1" style="width:min(480px,94%)">
+    <header>
+      <div class="modal-heading">
+        <h2 id="musicPlaylistPickerTitle">加入歌单</h2>
+        <p class="modal-sub" id="musicPlaylistPickerSong">选择要添加到的歌单</p>
+      </div>
+      <button class="icon-btn" data-close aria-label="关闭"><svg class="icon"><use href="#i-x"/></svg></button>
+    </header>
+    <div class="music-pl-picker-list" id="musicPlaylistPickerList"></div>
+    <div class="music-pl-picker-new">
+      <input id="musicPlaylistPickerNewName" maxlength="40" placeholder="输入新歌单名称" aria-label="新歌单名称">
+      <button type="button" class="btn primary btn-sm" id="musicPlaylistPickerCreate">新建并加入</button>
+    </div>
+    <div class="modal-actions">
+      <span class="hint muted">已在歌单中的歌曲会显示“已收录”，不会重复添加。</span>
+      <button type="button" class="btn btn-sm" data-close>完成</button>
+    </div>
+  </div>
+</div>
+
+<!-- 分享链接手动复制模态框 -->
+<div class="modal-backdrop hidden" id="musicShareModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="musicShareTitle" tabindex="-1" style="width:min(560px,94%)">
+    <header>
+      <div class="modal-heading">
+        <h2 id="musicShareTitle">分享音乐</h2>
+        <p class="modal-sub" id="musicShareTip">若无法自动复制，请长按下方链接全选复制。</p>
+      </div>
+      <button class="icon-btn" data-close aria-label="关闭"><svg class="icon"><use href="#i-x"/></svg></button>
+    </header>
+    <textarea id="musicShareLink" readonly rows="5" style="width:100%;resize:vertical;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);color:var(--text);font:12px/1.6 ui-monospace,monospace;box-sizing:border-box"></textarea>
+    <div class="modal-actions">
+      <span class="hint muted">接收后可在“我的歌单”中查看，不暴露你的账号或其他歌曲。</span>
+      <button type="button" class="btn primary btn-sm" id="musicShareCopyAgain">复制链接</button>
+      <button type="button" class="btn btn-sm" data-close>完成</button>
     </div>
   </div>
 </div>
@@ -2105,6 +2170,8 @@
     favMeta: {},          // 收藏曲目的元数据快照 id -> meta（跨设备恢复用）
     playlists: [],        // 我的歌单 [{id, name, tracks:[meta快照], createdAt, updatedAt}]
     activePlaylistId: '', // 当前选中的歌单
+    sharedQueue: [],      // 兼容旧分享的临时队列
+    playbackQueue: [],    // 当前播放队列；切歌时不受后台标签页影响
     libTab: 'all',        // 音乐库 modal 当前 tab：'all' | 'fav' | 'playlist'
     currentTrackIndex: -1,
     shuffle: false,
@@ -2832,22 +2899,81 @@
     musicSaveLibrary();
     musicUpdateLibCount();
   }
-  function musicAddToPlaylist(trackId) {
-    const meta = musicGetCurrentQueue().filter(function (t) { return t.id === trackId; })[0];
+  let musicPickerTrack = null;
+  function musicRenderPlaylistPicker() {
+    const list = $('#musicPlaylistPickerList');
+    if (!list || !musicPickerTrack) return;
+    list.innerHTML = musicState.playlists.length ? musicState.playlists.map(function (pl) {
+      const exists = pl.tracks.some(function (t) { return t.id === musicPickerTrack.id; });
+      return '<button type="button" class="music-pl-picker-item" data-picker-playlist="' + escapeHtml(pl.id) + '"'
+        + (exists ? ' disabled aria-disabled="true"' : '') + '>'
+        + '<span class="music-pl-picker-icon" aria-hidden="true">' + (exists ? '✓' : '＋') + '</span>'
+        + '<span class="music-pl-picker-main"><span class="music-pl-picker-name">' + escapeHtml(pl.name) + '</span>'
+        + '<span class="music-pl-picker-meta">' + pl.tracks.length + ' 首歌曲</span></span>'
+        + '<span class="music-pl-picker-state">' + (exists ? '已收录' : '加入') + '</span></button>';
+    }).join('') : '<div class="music-pl-picker-empty">还没有歌单，请在下方新建一个</div>';
+    list.querySelectorAll('[data-picker-playlist]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        musicAddTrackToPlaylist(this.dataset.pickerPlaylist);
+      });
+    });
+  }
+  function musicOpenPlaylistPicker(trackId, track) {
+    const meta = track || musicState.tracksMeta.find(function (t) { return t.id === trackId; })
+      || musicGetCurrentQueue().find(function (t) { return t.id === trackId; });
     if (!meta) { toast('曲目已不在音乐库中，无法加入歌单', 'info'); return; }
-    let pl = musicActivePlaylist();
-    if (!pl) pl = musicState.playlists.length ? musicState.playlists[0] : musicCreatePlaylist('默认歌单');
-    musicState.activePlaylistId = pl.id;
+    musicPickerTrack = meta;
+    $('#musicPlaylistPickerSong').textContent = (meta.title || '未命名') + (meta.artist ? ' · ' + meta.artist : '');
+    $('#musicPlaylistPickerNewName').value = '';
+    musicRenderPlaylistPicker();
+    openModal($('#musicPlaylistPickerModal'));
+  }
+  function musicAddTrackToPlaylist(playlistId) {
+    const meta = musicPickerTrack;
+    const pl = musicState.playlists.find(function (p) { return p.id === playlistId; });
+    if (!meta || !pl) { toast('目标歌单不存在，请重新选择', 'warn'); return false; }
     if (pl.tracks.some(function (t) { return t.id === meta.id; })) {
       toast('已在歌单「' + pl.name + '」中', 'info');
-      return;
+      musicRenderPlaylistPicker();
+      return false;
     }
     pl.tracks.push(musicFavSnapshot(meta));
     pl.updatedAt = Date.now();
     musicSavePlaylists();
     musicUpdateFavCounts();
     if (musicState.libTab === 'playlist') musicRenderLibrary();
+    if (typeof musicFsRenderPlaylist === 'function') musicFsRenderPlaylist();
+    closeModal($('#musicPlaylistPickerModal'));
     toast('已加入歌单「' + pl.name + '」', 'success');
+    return true;
+  }
+  function musicCreatePlaylistFromPicker() {
+    const input = $('#musicPlaylistPickerNewName');
+    const name = String(input.value || '').trim();
+    if (!name) { toast('请输入新歌单名称', 'warn'); input.focus(); return; }
+    if (name.length > 40) { toast('歌单名称不能超过 40 个字符', 'warn'); return; }
+    if (!musicPickerTrack) { toast('请重新选择要添加的歌曲', 'warn'); return; }
+    const pl = musicCreatePlaylist(name);
+    musicAddTrackToPlaylist(pl.id);
+  }
+
+  function musicRemoveFromPlaylist(trackId) {
+    const pl = musicActivePlaylist();
+    if (!pl) { toast('请先选择歌单', 'info'); return; }
+    const before = pl.tracks.length;
+    pl.tracks = pl.tracks.filter(function (t) { return t.id !== trackId; });
+    if (pl.tracks.length === before) {
+      toast('这首歌已不在当前歌单中', 'info');
+      musicRenderLibrary();
+      return;
+    }
+    pl.updatedAt = Date.now();
+    musicSavePlaylists();
+    musicUpdateFavCounts();
+    // 立即重绘歌曲列表、歌单数量、下拉框和播放队列
+    musicRenderLibrary();
+    if (typeof musicFsRenderPlaylist === 'function') musicFsRenderPlaylist();
+    toast('已从歌单「' + pl.name + '」移除', 'success');
   }
 
   /* === 分享链接（只携带歌曲信息，不暴露账号音乐库） === */
@@ -2866,33 +2992,85 @@
     return new TextDecoder().decode(bytes);
   }
   function musicCopyText(text) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return false; });
+    if (navigator.clipboard && window.isSecureContext !== false && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(function () { return true; }, function () {
+        return musicCopyTextFallback(text);
+      });
     }
+    return Promise.resolve(musicCopyTextFallback(text));
+  }
+  function musicCopyTextFallback(text) {
+    // 手机浏览器 / 非 HTTPS 下 Clipboard API 常被禁用，保留可长按选择的文本框
     try {
       const ta = document.createElement('textarea');
       ta.value = text;
+      ta.setAttribute('readonly', '');
       ta.style.position = 'fixed';
-      ta.style.opacity = '0';
+      ta.style.left = '50%';
+      ta.style.top = '20%';
+      ta.style.width = 'min(560px, 86vw)';
+      ta.style.height = '90px';
+      ta.style.opacity = '0.01';
+      ta.style.zIndex = '10001';
       document.body.appendChild(ta);
+      ta.focus();
       ta.select();
+      ta.setSelectionRange(0, ta.value.length);
       const ok = document.execCommand('copy');
-      ta.remove();
-      return Promise.resolve(ok);
-    } catch (e) { return Promise.resolve(false); }
+      setTimeout(function () { ta.remove(); }, 1200);
+      return ok;
+    } catch (e) { return false; }
+  }
+  function musicShowShareLink(link, count) {
+    const modal = $('#musicShareModal');
+    const input = $('#musicShareLink');
+    const tip = $('#musicShareTip');
+    if (!modal || !input) {
+      try { window.prompt('复制分享链接', link); } catch (e) {}
+      return;
+    }
+    input.value = link;
+    if (tip) tip.textContent = count > 1
+      ? '共 ' + count + ' 首，每首保留对应音源。若无法自动复制，请长按下方链接全选复制。'
+      : '若无法自动复制，请长按下方链接全选复制。';
+    openModal(modal);
+    setTimeout(function () {
+      input.focus();
+      input.select();
+      try { input.setSelectionRange(0, input.value.length); } catch (e) {}
+    }, 80);
+  }
+  function musicShareItem(meta) {
+    const sourceKey = meta.sourceKey || musicGuessSourceKey(meta.sourceName) || '';
+    let songId = meta.songId || '';
+    if (!songId) {
+      const m = String(meta.id || '').match(/^online_([a-zA-Z0-9]+)_(.+)$/);
+      if (m) songId = m[2];
+    }
+    if (!songId && meta.url) {
+      const m = String(meta.url).match(/[?&](?:id|mid|contentId|trackId|rid)=([^&]+)/);
+      if (m) songId = decodeURIComponent(m[1]);
+    }
+    let bili = meta.biliId || null;
+    if (!bili && meta.isBili && songId) bili = { kind: /^BV/i.test(songId) ? 'bvid' : 'aid', id: songId };
+    return {
+      n: meta.title || '', a: meta.artist || '',
+      u: meta.url || '', c: meta.cover || '', d: meta.duration || 0,
+      s: meta.sourceName || (MUSIC_SOURCE_META[sourceKey] || {}).platform || '',
+      k: sourceKey, i: songId, id: meta.id || '',
+      b: bili && bili.id ? { kind: bili.kind || (/^BV/i.test(bili.id) ? 'bvid' : 'aid'), id: bili.id } : {}
+    };
   }
   function musicBuildShareLink(payload) {
     return location.origin + location.pathname + '?share=' + musicBase64UrlEncode(JSON.stringify(payload));
   }
   function musicShareTrack(meta) {
     if (!meta) return;
-    const payload = {
-      t: 'track', n: meta.title || '', a: meta.artist || '',
-      u: meta.url || '', c: meta.cover || '', d: meta.duration || 0, s: meta.sourceName || ''
-    };
-    musicCopyText(musicBuildShareLink(payload)).then(function (ok) {
-      if (ok) toast(meta.url ? '分享链接已复制' : '分享链接已复制（本地文件对方只能看到歌曲信息）', 'success');
-      else toast('复制失败，请手动复制地址栏链接', 'warn');
+    const payload = Object.assign({ t: 'track' }, musicShareItem(meta));
+    const link = musicBuildShareLink(payload);
+    musicShowShareLink(link, 1);
+    musicCopyText(link).then(function (ok) {
+      toast(ok ? '分享链接已复制' : '请在窗口中长按选择并复制链接', ok ? 'success' : 'warn');
     });
   }
   // 歌单走服务端短链接，不受 URL 长度限制；静态服务器下退化为长链接
@@ -2910,45 +3088,126 @@
     const pl = musicActivePlaylist();
     if (!pl) { toast('请先创建或选择歌单', 'info'); return; }
     if (!pl.tracks.length) { toast('歌单为空，无法分享', 'info'); return; }
-    const items = pl.tracks.map(function (t) {
-      return { n: t.title || '', a: t.artist || '', u: t.url || '', c: t.cover || '', d: t.duration || 0, s: t.sourceName || '' };
-    });
+    const items = pl.tracks.map(musicShareItem);
     const payload = { t: 'list', n: pl.name, items: items };
     musicCreateServerShare(payload).catch(function () {
       return musicBuildShareLink(payload);
     }).then(function (link) {
+      musicShowShareLink(link, items.length);
       return musicCopyText(link).then(function (ok) {
-        toast(ok ? '歌单分享链接已复制（' + items.length + ' 首）' : '复制失败，请手动复制地址栏链接', ok ? 'success' : 'warn');
+        toast(ok ? '歌单分享链接已复制（' + items.length + ' 首）' : '请在窗口中长按选择并复制链接', ok ? 'success' : 'warn');
       });
+    }).catch(function (err) {
+      toast(err && err.message ? err.message : '分享失败，请稍后重试', 'warn');
     });
   }
+  function musicSourcePlaybackUrl(sourceKey, songId, fallback) {
+    if (sourceKey === 'tx' && songId) {
+      return '/api/qq/play?mid=' + encodeURIComponent(songId);
+    }
+    if (sourceKey === 'wy' && /^\d+$/.test(String(songId || ''))) {
+      const outer = 'https://music.163.com/song/media/outer/url?id=' + songId + '.mp3';
+      return '/api/music/download?quality=standard&url=' + encodeURIComponent(outer);
+    }
+    return fallback || '';
+  }
+
   function musicApplySharePayload(payload) {
     const raw = payload.t === 'list' ? (Array.isArray(payload.items) ? payload.items : []) : [payload];
-    const items = raw.map(function (x, i) {
+    const items = raw.filter(function (x) { return x && (x.n || x.id || x.i); }).map(function (x, i) {
+      const sourceKey = x.k || musicGuessSourceKey(x.s) || '';
+      const sourceMeta = MUSIC_SOURCE_META[sourceKey] || {};
+      let songId = x.i || '';
+      let oldServer = '';
+      if (!songId && x.id) {
+        const m = String(x.id).match(/^online_([a-zA-Z0-9]+)_(.+)$/);
+        if (m) { oldServer = m[1]; songId = m[2]; }
+      }
+      if (!songId && x.u) {
+        const m = String(x.u).match(/[?&](?:id|mid|contentId|trackId|rid)=([^&]+)/);
+        if (m) songId = decodeURIComponent(m[1]);
+      }
+      let bili = x.b && x.b.id ? x.b : null;
+      if (!bili && sourceKey === 'bili' && songId) {
+        bili = { kind: /^BV/i.test(songId) ? 'bvid' : 'aid', id: songId };
+      }
+      if (bili && !bili.kind) bili.kind = /^BV/i.test(bili.id) ? 'bvid' : 'aid';
+      let url = x.u || '';
+      // 旧版分享可能保存了第三方直链；有稳定歌曲 ID 时按该曲自己的音源重新生成
+      url = musicSourcePlaybackUrl(sourceKey, songId, url);
+      const syntheticId = songId && sourceKey
+        ? 'online_' + sourceKey + '_' + songId
+        : 'share_' + i + '_' + musicPathHash(url + (x.n || ''));
+      let id = x.id && String(x.id).indexOf('t_meta_') !== 0 ? x.id : syntheticId;
+      if (sourceKey && songId) id = 'online_' + sourceKey + '_' + songId;
       return {
-        id: 'share_' + i + '_' + musicPathHash((x.u || '') + (x.n || '')),
+        id: id,
+        songId: songId,
         title: x.n || '未命名', artist: x.a || '', album: '',
-        duration: x.d || 0, url: x.u || '', cover: x.c || '', isPreview: false, sourceName: x.s || ''
+        duration: x.d || 0, url: url, cover: x.c || '', isPreview: false,
+        sourceId: sourceKey ? '__online__' : 'shared',
+        sourceName: x.s || sourceMeta.platform || '分享歌曲',
+        sourceKey: sourceKey,
+        biliId: bili,
+        isBili: !!(bili || sourceKey === 'bili'),
+        sharedNeedResolve: !url && !bili,
+        sharedIndex: i
       };
     });
-    const tab = document.querySelector('#musicTabs .music-tab[data-mode="online"]');
-    if (tab) tab.click();
-    if (items.length && (payload.t === 'list' || items[0].url)) {
-      musicOnlineState.lastResults = items;
-      musicOnlineRenderResults(items);
-      toast(payload.t === 'list'
-        ? '收到分享歌单「' + (payload.n || '') + '」，共 ' + items.length + ' 首'
-        : '收到分享歌曲：' + items[0].title);
-    } else {
-      const kw = ((payload.n || '') + ' ' + (payload.a || '')).trim();
-      if (kw) {
-        const input = $('#musicOnlineSearch');
-        if (input) input.value = kw;
-        const sel = $('#musicOnlineSource');
-        musicOnlineSearch(kw, sel ? sel.value : 'netease');
-        toast('已按分享信息搜索：' + kw);
+    if (!items.length) { toast('分享内容为空或已损坏', 'warn'); return; }
+
+    if (payload.t === 'list') {
+      // 接收后成为自己的歌单；每首歌的 sourceKey/songId 独立保存
+      const name = String(payload.n || '分享歌单').slice(0, 40);
+      let pl = musicState.playlists.find(function (p) {
+        return p.shared === true && p.name === name;
+      });
+      if (!pl) {
+        pl = {
+          id: 'pl_shared_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+          name: name, tracks: [], shared: true,
+          createdAt: Date.now(), updatedAt: Date.now()
+        };
+        musicState.playlists.push(pl);
       }
+      pl.tracks = items.map(function (t) {
+        const snap = musicFavSnapshot(t);
+        // 本地文件 ID 不能拿到接收方误匹配；保留分享身份，播放时按歌名搜索
+        if (t.sourceId === 'shared') snap.id = t.id;
+        snap.songId = t.songId || '';
+        snap.biliId = t.biliId || null;
+        snap.sharedNeedResolve = !!t.sharedNeedResolve;
+        return snap;
+      });
+      pl.updatedAt = Date.now();
+      musicState.activePlaylistId = pl.id;
+      musicState.sharedQueue = [];
+      musicSavePlaylists();
+      musicState.libTab = 'playlist';
+      const tab = document.querySelector('#musicLibTabs .music-lib-tab[data-tab="playlist"]');
+      if (tab) tab.click();
+      else musicRenderLibrary();
+      openModal($('#musicLibraryModal'));
+      if (typeof musicFsRenderPlaylist === 'function') musicFsRenderPlaylist();
+      const need = items.filter(function (t) { return t.sharedNeedResolve; }).length;
+      toast('已接收歌单「' + name + '」，共 ' + items.length + ' 首'
+        + (need ? '；' + need + ' 首本地歌曲需联网匹配音源' : ''), 'success');
+      // 不自动播放，避免手机浏览器拦截；用户点第一首即可连续播放
+      return;
     }
+
+    // 单曲：保留其原始播放源，不切换成当前搜索下拉框的音源
+    musicState.sharedQueue = items;
+    const item = items[0];
+    if (item.isBili) {
+      musicBiliPlay(item);
+    } else if (item.url) {
+      musicEnsureTrackInLibrary(item);
+      musicPlay(item.id, items);
+    } else {
+      musicResolveSharedTrack(item).then(function (ok) { if (ok) musicPlay(item.id, items); });
+    }
+    toast('收到分享歌曲：' + item.title);
   }
   function musicHandleShareLink() {
     let params = null;
@@ -2981,6 +3240,8 @@
       url: meta.url || '', cover: meta.cover || '',
       sourceId: meta.sourceId || '', sourceName: meta.sourceName || '',
       sourceKey: meta.sourceKey || '', isPreview: !!meta.isPreview,
+      songId: meta.songId || '', biliId: meta.biliId || null,
+      isBili: !!meta.isBili, sharedNeedResolve: !!meta.sharedNeedResolve,
       createdAt: meta.createdAt || Date.now()
     };
   }
@@ -3178,6 +3439,15 @@
   }
 
   function musicGetCurrentQueue() {
+    if (musicState.playbackQueue && musicState.playbackQueue.length) return musicState.playbackQueue;
+    if (musicState.sharedQueue && musicState.sharedQueue.length) return musicState.sharedQueue;
+    if (musicState.libTab === 'fav') {
+      return musicState.tracksMeta.filter(function (t) { return musicIsFavorite(t.id); });
+    }
+    if (musicState.libTab === 'playlist') {
+      const pl = musicActivePlaylist();
+      return pl ? pl.tracks : [];
+    }
     return musicState.tracksMeta;
   }
 
@@ -3362,8 +3632,57 @@
     musicSyncFullscreen();
   }
 
-  async function musicPlay(indexOrId) {
-    const queue = musicGetCurrentQueue();
+  async function musicResolveSharedTrack(meta) {
+    if (!meta) return false;
+    if (meta.url || meta.isBili) return true;
+    if (meta.sharedResolving) return false;
+    meta.sharedResolving = true;
+    const keyword = ((meta.title || '') + ' ' + (meta.artist || '')).trim();
+    const preferred = [];
+    if (meta.sourceKey && MUSIC_SOURCE_META[meta.sourceKey]) preferred.push(meta.sourceKey);
+    ['wy', 'kw', 'mg', 'tx'].forEach(function (k) { if (preferred.indexOf(k) < 0) preferred.push(k); });
+    toast('正在为《' + (meta.title || '歌曲') + '》匹配播放音源…', 'info');
+    for (const sourceKey of preferred) {
+      try {
+        const items = await musicSearchForSource(meta.title || keyword, sourceKey);
+        if (!items.length) continue;
+        const titleKey = musicNormTitle(meta.title);
+        const artistKey = musicNormTitle(meta.artist);
+        const ranked = items.slice().sort(function (a, b) {
+          const aTitle = musicNormTitle(a.title), bTitle = musicNormTitle(b.title);
+          const aArtist = musicNormTitle(a.artist), bArtist = musicNormTitle(b.artist);
+          let sa = (aTitle === titleKey ? 100 : (aTitle.indexOf(titleKey) >= 0 || titleKey.indexOf(aTitle) >= 0 ? 40 : 0));
+          let sb = (bTitle === titleKey ? 100 : (bTitle.indexOf(titleKey) >= 0 || titleKey.indexOf(bTitle) >= 0 ? 40 : 0));
+          if (artistKey && artistKey !== '未知艺术家') {
+            if (aArtist.indexOf(artistKey) >= 0 || artistKey.indexOf(aArtist) >= 0) sa += 30;
+            if (bArtist.indexOf(artistKey) >= 0 || artistKey.indexOf(bArtist) >= 0) sb += 30;
+          }
+          return sb - sa;
+        });
+        const hit = ranked[0];
+        if (!hit || !hit.url) continue;
+        meta.url = hit.url;
+        meta.cover = meta.cover || hit.cover;
+        meta.sourceKey = sourceKey;
+        meta.sourceName = (MUSIC_SOURCE_META[sourceKey] || {}).platform || sourceKey;
+        meta.sourceId = '__online__';
+        meta.songId = String(hit.id || '').replace(new RegExp('^' + sourceKey + '_'), '');
+        meta.sharedNeedResolve = false;
+        meta.sharedResolving = false;
+        const lib = musicState.tracksMeta.find(function (t) { return t.id === meta.id; });
+        if (lib) Object.assign(lib, meta);
+        musicSavePlaylists();
+        musicSaveLibrary();
+        return true;
+      } catch (e) {}
+    }
+    meta.sharedResolving = false;
+    toast('《' + (meta.title || '该歌曲') + '》暂未匹配到可播放音源，可在在线搜索中手动查找', 'warn');
+    return false;
+  }
+
+  async function musicPlay(indexOrId, queueOverride) {
+    const queue = Array.isArray(queueOverride) ? queueOverride : musicGetCurrentQueue();
     if (!queue.length) { toast('音乐库为空，请先添加音源', 'info'); return; }
 
     let meta = null;
@@ -3380,6 +3699,21 @@
     if (idx < 0) idx = 0;
     meta = queue[idx];
     musicState.currentTrackIndex = idx;
+    // 锁定本次播放队列；之后关闭弹窗或切换标签，不会导致“下一首”跳到别的列表
+    musicState.playbackQueue = queue.slice();
+
+    // 分享中的本地文件没有接收方设备数据，先按原歌名/歌手逐首匹配网络音源
+    if (meta.sharedNeedResolve && !meta.url && !meta.isBili) {
+      const resolved = await musicResolveSharedTrack(meta);
+      if (!resolved) { musicState.currentTrackIndex = -1; return; }
+      if (musicState.libTab === 'playlist') musicRenderLibrary();
+    }
+
+    // B站分享使用独立 iframe 播放器
+    if (meta.isBili) {
+      musicBiliPlay(meta);
+      return;
+    }
 
     // 在线 URL（跳过 Blob 查找）
     if (meta.url) {
@@ -3470,7 +3804,7 @@
     } else {
       nextIdx = (musicState.currentTrackIndex + 1) % q.length;
     }
-    musicPlay(nextIdx);
+    musicPlay(nextIdx, q);
     if (!silent) toast('下一首', 'info');
   }
 
@@ -3483,7 +3817,7 @@
     } else {
       prevIdx = (musicState.currentTrackIndex - 1 + q.length) % q.length;
     }
-    musicPlay(prevIdx);
+    musicPlay(prevIdx, q);
     if (!silent) toast('上一首', 'info');
   }
 
@@ -3759,8 +4093,8 @@
         emptyMsg = '还没有收藏<br>点歌曲右侧的 ☆ 加入收藏';
       } else if (musicState.libTab === 'playlist') {
         emptyMsg = plNow
-          ? '歌单还没有歌曲<br>在"全部"中点歌曲右侧的 ＋ 加入当前歌单'
-          : '还没有歌单<br>点击上方"＋ 新建"创建，或直接用 ＋ 把歌曲加入默认歌单';
+          ? '歌单还没有歌曲<br>在"全部"中点歌曲右侧的 ＋ 选择要加入的歌单'
+          : '还没有歌单<br>点歌曲右侧的 ＋，然后选择"新建并加入"';
       } else {
         emptyMsg = musicGetCurrentQueue().length ? '无匹配结果' : '音乐库为空<br>请先在"音源管理"中添加并扫描文件夹';
       }
@@ -3785,7 +4119,9 @@
         + '<div class="ml-meta">' + escapeHtml(metaStr) + '</div>'
         + '</div>'
         + '<div class="ml-duration">' + musicDurationText(t.duration) + '</div>'
-        + '<button type="button" class="music-lib-addpl" data-addpl-id="' + t.id + '" title="加入当前歌单" aria-label="加入当前歌单">＋</button>'
+        + (musicState.libTab === 'playlist'
+          ? '<button type="button" class="music-lib-removepl" data-removepl-id="' + t.id + '" title="从当前歌单移除（保留在音乐库）" aria-label="从当前歌单移除">移出</button>'
+          : '<button type="button" class="music-lib-addpl" data-addpl-id="' + t.id + '" title="选择要加入的歌单" aria-label="选择要加入的歌单">＋</button>')
         + '<button type="button" class="music-lib-share" data-share-id="' + t.id + '" title="分享这首歌" aria-label="分享这首歌">分享</button>'
         + '<button type="button" class="music-fav-btn' + (faved ? ' faved' : '') + '" data-fav-id="' + t.id + '" title="' + (faved ? '取消收藏' : '收藏') + '">'
         + '<svg class="icon"><use href="#' + (faved ? 'i-star-filled' : 'i-star') + '"/></svg>'
@@ -3802,10 +4138,11 @@
       row.addEventListener('click', function (e) {
         // 星标 / 移除 / 歌单 / 分享按钮阻止冒泡已处理，这里只处理行点击
         if (e.target.closest('.music-fav-btn') || e.target.closest('.music-lib-remove')
-          || e.target.closest('.music-lib-addpl') || e.target.closest('.music-lib-share')) return;
+          || e.target.closest('.music-lib-addpl') || e.target.closest('.music-lib-removepl')
+          || e.target.closest('.music-lib-share')) return;
         const meta = items.filter(function (t) { return t.id === row.dataset.trackId; })[0];
         musicEnsureTrackInLibrary(meta);
-        musicPlay(row.dataset.trackId);
+        musicPlay(row.dataset.trackId, items);
       });
       const favBtn = row.querySelector('.music-fav-btn');
       favBtn.addEventListener('click', function (e) {
@@ -3822,7 +4159,13 @@
       const addPlBtn = row.querySelector('.music-lib-addpl');
       if (addPlBtn) addPlBtn.addEventListener('click', function (e) {
         e.stopPropagation();
-        musicAddToPlaylist(this.dataset.addplId);
+        const trackId = this.dataset.addplId;
+        musicOpenPlaylistPicker(trackId, items.find(function (t) { return t.id === trackId; }));
+      });
+      const removePlBtn = row.querySelector('.music-lib-removepl');
+      if (removePlBtn) removePlBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        musicRemoveFromPlaylist(this.dataset.removeplId);
       });
       const shareBtn = row.querySelector('.music-lib-share');
       if (shareBtn) shareBtn.addEventListener('click', function (e) {
@@ -3860,7 +4203,7 @@
     const hint = $('#musicPlaylistHint');
     if (hint) {
       hint.textContent = musicActivePlaylist()
-        ? '点击歌曲右侧的 ＋ 把当前歌曲加入歌单；分享只包含歌曲信息'
+        ? '点击“移出”只从当前歌单删除，歌曲仍保留在音乐库；右侧垃圾桶可从音乐库删除'
         : '点击“＋ 新建”创建歌单';
     }
   }
@@ -3921,7 +4264,18 @@
     const hit = (musicOnlineState.sources || []).find(function (s) {
       return (s.platform || s.name) === name;
     });
-    return hit ? hit.id : '';
+    if (hit) return hit.id;
+    const text = String(name).toLowerCase();
+    const aliases = {
+      wy: ['网易', 'netease', '小云'], kw: ['酷我', 'kuwo', '小窝'],
+      kg: ['酷狗', 'kugou', '小狗'], tx: ['qq', '腾讯', 'tencent', '小q'],
+      mg: ['咪咕', 'migu', '小粉'], qs: ['汽水', 'qishui'],
+      bili: ['哔哩', 'bilibili', 'b站']
+    };
+    const found = Object.keys(aliases).find(function (key) {
+      return aliases[key].some(function (word) { return text.indexOf(word) >= 0; });
+    });
+    return found || '';
   }
 
   async function musicSearchForSource(keyword, sourceId) {
@@ -4384,6 +4738,19 @@
       toast('歌单已删除');
     });
     $('#musicPlaylistShare').addEventListener('click', musicSharePlaylist);
+    $('#musicPlaylistPickerCreate').addEventListener('click', musicCreatePlaylistFromPicker);
+    $('#musicPlaylistPickerNewName').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); musicCreatePlaylistFromPicker(); }
+    });
+    $('#musicShareCopyAgain').addEventListener('click', function () {
+      const input = $('#musicShareLink');
+      if (!input) return;
+      input.focus(); input.select();
+      musicCopyText(input.value).then(function (ok) {
+        toast(ok ? '链接已复制' : '请长按或拖动选择链接后手动复制', ok ? 'success' : 'warn');
+      });
+    });
+    $('#musicShareLink').addEventListener('click', function () { this.focus(); this.select(); });
     $('#musicShareCurrent').addEventListener('click', function () {
       const queue = musicGetCurrentQueue();
       const meta = musicState.currentTrackIndex >= 0 ? queue[musicState.currentTrackIndex] : null;
@@ -4646,14 +5013,18 @@
       }
       if (!songId && !r.stream) return;
       const streamUrl = r.stream || (MUSIC_METING_STREAM.replace('{server}', server) + encodeURIComponent(songId));
+      const sourceKey = Object.keys(MUSIC_SOURCE_META).find(function (k) {
+        return MUSIC_SOURCE_META[k].server === server;
+      }) || server;
       const picUrl = r.pic || (songId ? (MUSIC_METING_PIC.replace('{server}', server) + encodeURIComponent(songId)) : '');
       items.push({
         id: server + '_' + songId,
+        songId: songId,
         title: r.title,
         artist: r.author || '',
-        album: '',
+        album: r.album || '',
         duration: r.duration || 0,
-        url: streamUrl,
+        url: musicSourcePlaybackUrl(sourceKey, songId, streamUrl),
         cover: picUrl,
         isPreview: false
       });

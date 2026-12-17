@@ -161,6 +161,10 @@ def _music_share_item(x) -> dict | None:
         dur = int(float(x.get("d") or 0))
     except (TypeError, ValueError):
         dur = 0
+    bili = x.get("b") if isinstance(x.get("b"), dict) else {}
+    bili_kind = str(bili.get("kind") or "")
+    if bili_kind not in ("bvid", "aid"):
+        bili_kind = ""
     return {
         "n": _share_text(x.get("n"), 200),
         "a": _share_text(x.get("a"), 100),
@@ -168,6 +172,11 @@ def _music_share_item(x) -> dict | None:
         "c": _share_text(x.get("c"), 4000),
         "d": max(0, dur),
         "s": _share_text(x.get("s"), 100),
+        # 逐首保存音源身份，接收方不能统一套用当前搜索音源
+        "k": _share_text(x.get("k"), 20),
+        "i": _share_text(x.get("i"), 160),
+        "id": _share_text(x.get("id"), 160),
+        "b": {"kind": bili_kind, "id": _share_text(bili.get("id"), 40)} if bili_kind and str(bili.get("id") or "").strip() else {},
     }
 
 

@@ -214,10 +214,7 @@ def _refresh_mixin_key():
         }
         data = _http_json("https://api.bilibili.com/x/web-interface/nav", headers)
         
-        # 检查是否需要登录（code=-101）
-        if data.get("code") == -101:
-            raise RuntimeError("B 站 API 需要登录态，wbi key 获取失败")
-        
+        # wbi 签名允许匿名使用；code=-101 只表示未登录，不影响搜索
         wbi = (data.get("data") or {}).get("wbi_img") or {}
         img = wbi.get("img_url", "").rsplit("/", 1)[-1].split(".")[0]
         sub = wbi.get("sub_url", "").rsplit("/", 1)[-1].split(".")[0]
@@ -287,7 +284,7 @@ def bili_search(keyword, page=1):
         query = _sign(
             {"search_type": "video", "keyword": keyword, "page": page}, mixin
         )
-        url = "https://api.bilibili.com/x/web-interface/search/type?" + query
+        url = "https://api.bilibili.com/x/web-interface/wbi/search/type?" + query
         headers = {
             "User-Agent": UA,
             "Referer": "https://search.bilibili.com/",
@@ -1055,14 +1052,107 @@ def qishui_play_url(track_id):
     return plain[0][2]
 
 
+def qq_search(keyword, limit=20):
+    """QQ 音乐官方搜索接口，返回与 i-meto 兼容的结构。"""
+    query = urllib.parse.urlencode({
+        "w": keyword, "format": "json", "p": 1, "n": max(1, min(int(limit or 20), 50)),
+        "cr": 1, "g_tk": 5381,
+    })
+    url = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp?" + query
+    data = _http_json(url, {
+        "User-Agent": UA,
+        "Referer": "https://y.qq.com/",
+        "Accept": "application/json, text/plain, */*",
+    })
+    if data.get("code") not in (0, None):
+        raise RuntimeError(data.get("message") or "QQ音乐搜索失败")
+    song = ((data.get("data") or {}).get("song") or {})
+    out = []
+    for it in (song.get("list") or [])[:limit]:
+        mid = str(it.get("songmid") or "").strip()
+        if not mid:
+            continue
+        singers = it.get("singer") or []
+        author = "、".join(str(s.get("name") or "") for s in singers if s.get("name"))
+        album_mid = str(it.get("albummid") or "")
+        pic = ("https://y.gtimg.cn/music/photo_new/T002R300x300M000%s.jpg" % album_mid) if album_mid else ""
+        out.append({
+            "title": str(it.get("songname") or "").strip(),
+            "author": author,
+            "album": str(it.get("albumname") or ""),
+            "songId": mid,
+            "stream": "/api/qq/play?mid=" + urllib.parse.quote(mid),
+            "duration": int(it.get("interval") or 0),
+            "pic": pic,
+        })
+    return out
+
+
+_qq_play_cache = {}
+
+
+def qq_play_url(song_mid, quality="standard"):
+    """通过 QQ 音乐 vkey 接口解析可播放地址；会员/无版权歌曲给出明确错误。"""
+    song_mid = str(song_mid or "").strip()
+    if not re.match(r"^[A-Za-z0-9]{6,32}$", song_mid):
+        raise RuntimeError("QQ 歌曲 ID 无效")
+    cache_key = (song_mid, quality)
+    hit = _qq_play_cache.get(cache_key)
+    if hit and time.time() - hit[0] < 1200:
+        return hit[1]
+    candidates = {
+        "lossless": ["F000%s.flac", "M800%s.mp3", "M500%s.mp3", "C400%s.m4a"],
+        "high": ["M800%s.mp3", "M500%s.mp3", "C400%s.m4a"],
+    }.get(quality, ["M500%s.mp3", "C400%s.m4a"])
+    last_result = ""
+    for pattern in candidates:
+        filename = pattern % song_mid
+        payload = {
+            "req_0": {
+                "module": "vkey.GetVkeyServer",
+                "method": "CgiGetVkey",
+                "param": {
+                    "guid": "10000", "songmid": [song_mid], "filename": [filename],
+                    "songtype": [0], "uin": "0", "loginflag": 1, "platform": "20",
+                },
+            },
+            "comm": {"uin": 0, "format": "json", "ct": 24, "cv": 0},
+        }
+        try:
+            req = urllib.request.Request(
+                "https://u.y.qq.com/cgi-bin/musicu.fcg",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={
+                    "User-Agent": UA, "Content-Type": "application/json",
+                    "Referer": "https://y.qq.com/",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            info = (((data.get("req_0") or {}).get("data") or {}).get("midurlinfo") or [{}])[0]
+            purl = str(info.get("purl") or "")
+            if purl:
+                real = "https://dl.stream.qqmusic.qq.com/" + purl.lstrip("/")
+                _qq_play_cache[cache_key] = (time.time(), real)
+                return real
+            last_result = str(info.get("result") or "")
+        except Exception as exc:  # noqa: BLE001
+            last_result = str(exc)
+    if last_result == "104003":
+        raise RuntimeError("该歌曲需要 QQ 音乐会员或暂无播放版权，请选择其它版本或切换音源")
+    raise RuntimeError("暂时无法解析 QQ 音乐播放地址，请切换其它版本或音源")
+
+
 def meting_search(server, keyword):
-    """代理搜索：酷我 / 咪咕 / 汽水走自建接口，其余走 i-meto（同源，规避浏览器跨域）"""
+    """代理搜索：酷我 / 咪咕 / 汽水 / QQ 走自建接口，其余走 i-meto（同源，规避浏览器跨域）"""
     cache_key = (server, keyword)
     hit = _meting_cache.get(cache_key)
     if hit and time.time() - hit[0] < CACHE_TTL:
         return hit[1]
     if server == "kuwo":
         data = kuwo_search(keyword)
+    elif server == "tencent":
+        data = qq_search(keyword)
     elif server == "migu":
         data = migu_search(keyword)
     elif server == "qishui":
@@ -1120,6 +1210,11 @@ def resolve_download_url(raw_url, quality):
                 except Exception:
                     return kuwo_play_url(rid, "mp3"), "该歌曲没有无损资源，已改用标准音质下载"
             return kuwo_play_url(rid, "mp3"), note
+        if p.path == "/api/qq/play":
+            mid = q.get("mid", [""])[0]
+            if not mid:
+                raise RuntimeError("缺少 QQ 歌曲 mid")
+            return qq_play_url(mid, quality), note
         if p.path == "/api/migu/play":
             cid = q.get("contentId", [""])[0]
             copyright_id = q.get("copyrightId", [""])[0]
@@ -1573,6 +1668,23 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             try:
                 real = qishui_play_url(track_id)
+            except Exception as exc:  # noqa: BLE001
+                self._send_json({"code": -1, "message": str(exc)}, 502)
+                return
+            self.send_response(302)
+            self.send_header("Location", real)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+
+        if parsed.path == "/api/qq/play":
+            qs = urllib.parse.parse_qs(parsed.query)
+            mid = (qs.get("mid", [""])[0] or "").strip()
+            if not mid:
+                self._send_json({"code": -1, "message": "missing mid"}, 400)
+                return
+            try:
+                real = qq_play_url(mid)
             except Exception as exc:  # noqa: BLE001
                 self._send_json({"code": -1, "message": str(exc)}, 502)
                 return
