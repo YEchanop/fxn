@@ -329,6 +329,77 @@ class AutoSyncTests(PermSyncBase):
         self.assertIsNone(cloud.scheduler_tick(OWNER_EMAIL, base + 180))
 
 
+class GuestHomeTests(PermSyncBase):
+    """游客主页：匿名与登录访客只读；登录访客可留言并删除自己的发言。"""
+
+    def setUp(self):
+        super().setUp()
+        self.visitor = self._make_user("visitor@qq.com")
+        self.other = self._make_user("other@qq.com")
+        cloud.sync_push(self.owner["id"], {
+            "tplStudio.templates.v1": {"v": json.dumps([
+                {"id": "tool1", "title": "公开工具", "category": "工作", "commentsEnabled": True, "comments": []},
+                {"id": "tool2", "title": "关闭留言", "commentsEnabled": False, "comments": []},
+            ], ensure_ascii=False), "ts": 2000},
+            "tplStudio.categories.v1": {"v": json.dumps(["工作"]), "ts": 2000},
+        })
+        cloud.set_guest_home(self.owner["id"], True)
+
+    def _comment(self, user, text="游客主页留言", tool="tool1"):
+        return _http("POST", self._url("/api/public/home/comment"),
+                     {"tool_id": tool, "text": text}, token=self._login(user["id"]))
+
+    def test_same_payload_for_anonymous_and_logged_visitor(self):
+        token = self._login(self.visitor["id"])
+        st1, anonymous = _http("GET", self._url("/api/public/home"))
+        st2, logged = _http("GET", self._url("/api/public/home"), token=token)
+        self.assertEqual((st1, st2), (200, 200))
+        self.assertTrue(anonymous["enabled"])
+        self.assertEqual(anonymous["items"], logged["items"])
+        self.assertEqual(logged["owner"]["id"], self.owner["id"])
+        tools = json.loads(logged["items"]["tplStudio.templates.v1"])
+        self.assertEqual(tools[0]["id"], "tool1")
+        self.assertNotIn("tplStudio.weatherCity", logged["items"])
+
+    def test_logged_visitor_comment_independent_of_public_link(self):
+        cloud.set_acl(self.owner["id"], False)
+        st, res = _http("POST", self._url("/api/public/home/comment"),
+                        {"tool_id": "tool1", "text": "匿名不能留言"})
+        self.assertEqual(st, 401)
+        st, res = self._comment(self.visitor)
+        self.assertEqual(st, 200, res)
+        self.assertEqual(res["comment"]["uid"], self.visitor["id"])
+        self.assertEqual(res["comment"]["email"], "visitor@qq.com")
+        items = cloud.sync_pull(self.owner["id"])["items"]
+        tools = json.loads(items["tplStudio.templates.v1"]["v"])
+        self.assertEqual(tools[0]["comments"][0]["text"], "游客主页留言")
+        st, res = self._comment(self.visitor, "不能留言", tool="tool2")
+        self.assertEqual(st, 400)
+
+    def test_only_author_or_home_owner_can_delete(self):
+        _, first = self._comment(self.visitor, "我的留言")
+        _, second = self._comment(self.other, "别人的留言")
+        cid1 = first["comment"]["id"]
+        cid2 = second["comment"]["id"]
+        url = self._url("/api/public/home/comment/delete")
+        st, _ = _http("POST", url, {"tool_id": "tool1", "comment_id": cid1})
+        self.assertEqual(st, 401)
+        st, res = _http("POST", url, {"tool_id": "tool1", "comment_id": cid2},
+                        token=self._login(self.visitor["id"]))
+        self.assertEqual(st, 403, res)
+        st, res = _http("POST", url, {"tool_id": "tool1", "comment_id": cid1},
+                        token=self._login(self.visitor["id"]))
+        self.assertEqual(st, 200, res)
+        st, res = _http("POST", url, {"tool_id": "tool1", "comment_id": cid2},
+                        token=self._login(self.owner["id"]))
+        self.assertEqual(st, 200, res)
+        tools = json.loads(cloud.sync_pull(self.owner["id"])["items"]["tplStudio.templates.v1"]["v"])
+        self.assertEqual(tools[0]["comments"], [])
+        cloud.set_guest_home(self.owner["id"], False)
+        st, _ = self._comment(self.visitor, "开关关闭后")
+        self.assertEqual(st, 403)
+
+
 class ShareFeatureTests(PermSyncBase):
     """分享页：阅读数据接口 + 必须登录才能留言。"""
 

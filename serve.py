@@ -40,6 +40,7 @@ except ImportError:
     _qr_svg = None
 
 import cloud
+import im
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -1168,6 +1169,69 @@ def meting_search(server, keyword):
 _qishui["cookie"] = _qishui_load_cookie()
 
 
+def _signed_lyric_text(url, song_id):
+    """读取搜索结果附带的签名歌词地址，只允许约定的 Meting 歌词端点。"""
+    url = str(url or "").strip()
+    if len(url) > 4096:
+        raise RuntimeError("歌词地址过长")
+    parsed = urllib.parse.urlparse(url)
+    query = urllib.parse.parse_qs(parsed.query)
+    if (parsed.scheme != "https" or parsed.hostname != "api.i-meto.com"
+            or parsed.path != "/meting/api" or query.get("type", [""])[0] != "lrc"):
+        raise RuntimeError("歌词地址不受信任")
+    linked_id = query.get("id", [""])[0]
+    if linked_id and linked_id != str(song_id):
+        raise RuntimeError("歌词地址与歌曲不匹配")
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/plain, */*"})
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        raw = resp.read(2 * 1024 * 1024 + 1)
+    if len(raw) > 2 * 1024 * 1024:
+        raise RuntimeError("歌词内容过大")
+    return raw.decode("utf-8-sig", "replace").strip()
+
+
+def music_lyrics(server, song_id, lyric_url=""):
+    """按音源和歌曲 ID 获取 LRC；网易云、QQ 使用官方接口。"""
+    server = str(server or "").strip()
+    song_id = str(song_id or "").strip()
+    if not re.match(r"^[A-Za-z0-9_.-]{1,256}$", song_id):
+        raise RuntimeError("歌曲 ID 无效")
+    errors = []
+    text = ""
+    if server == "netease":
+        if not song_id.isdigit():
+            raise RuntimeError("网易云歌曲 ID 无效")
+        url = "https://music.163.com/api/song/lyric?" + urllib.parse.urlencode({
+            "id": song_id, "lv": 1, "kv": 1, "tv": -1,
+        })
+        try:
+            data = _http_json(url, {"User-Agent": UA, "Referer": "https://music.163.com/"})
+            text = str((data.get("lrc") or {}).get("lyric") or "").strip()
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+    elif server == "tencent":
+        if not re.match(r"^[A-Za-z0-9]{6,32}$", song_id):
+            raise RuntimeError("QQ 歌曲 ID 无效")
+        url = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?" + urllib.parse.urlencode({
+            "songmid": song_id, "format": "json", "nobase64": 1, "g_tk": 5381,
+        })
+        try:
+            data = _http_json(url, {"User-Agent": UA, "Referer": "https://y.qq.com/"})
+            text = str(data.get("lyric") or "").strip()
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+    if text:
+        return text
+    if lyric_url:
+        try:
+            return _signed_lyric_text(lyric_url, song_id)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+    if errors:
+        raise RuntimeError("歌词服务暂时不可用：" + str(errors[-1]))
+    return ""
+
+
 def meting_song(server, song_id):
     """按歌曲 id 取详情（用于恢复收藏里丢失元数据的曲目）。"""
     cache_key = ("song", server, song_id)
@@ -1331,7 +1395,8 @@ class Handler(SimpleHTTPRequestHandler):
         if not user:
             return True
         menu = {"/": "home", "/index.html": "home", "/music.html": "music",
-                "/payment.html": "images", "/share.html": "share", "/admin.html": "admin"}.get(path)
+                "/chat.html": "chat", "/payment.html": "images", "/share.html": "share",
+                "/admin.html": "admin"}.get(path)
         if not menu:
             return True
         try:
@@ -1435,6 +1500,8 @@ class Handler(SimpleHTTPRequestHandler):
         self._send_json({"ok": False, "message": "not found"}, 404)
 
     def do_POST(self):
+        if im.dispatch(self, "POST"):
+            return
         if cloud.dispatch(self, "POST"):
             return
         parsed = urllib.parse.urlparse(self.path)
@@ -1556,6 +1623,8 @@ class Handler(SimpleHTTPRequestHandler):
             return
 
     def do_GET(self):
+        if im.dispatch(self, "GET"):
+            return
         if cloud.dispatch(self, "GET"):
             return
         parsed = urllib.parse.urlparse(self.path)
@@ -1623,6 +1692,20 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             try:
                 self._send_json(meting_song(server, song_id), 200)
+            except Exception as exc:  # noqa: BLE001
+                self._send_json({"code": -1, "message": str(exc)}, 502)
+            return
+
+        if parsed.path == "/api/music/lyrics":
+            qs = urllib.parse.parse_qs(parsed.query)
+            server = (qs.get("server", [""])[0] or "").strip()
+            song_id = (qs.get("id", [""])[0] or "").strip()
+            lyric_url = (qs.get("url", [""])[0] or "").strip()
+            if not server or not song_id:
+                self._send_json({"code": -1, "message": "missing server/id"}, 400)
+                return
+            try:
+                self._send_json({"ok": True, "lrc": music_lyrics(server, song_id, lyric_url)}, 200)
             except Exception as exc:  # noqa: BLE001
                 self._send_json({"code": -1, "message": str(exc)}, 502)
             return

@@ -47,6 +47,7 @@ DEFAULT_ADMINS = ["3362957458@qq.com"]
 MENU_CATALOG = [
     {"key": "home", "name": "工具工坊", "path": "index.html", "description": "工具、分类与主页留言"},
     {"key": "music", "name": "音乐播放", "path": "music.html", "description": "音乐播放、搜索与收藏"},
+    {"key": "chat", "name": "即时通讯", "path": "chat.html", "description": "好友、群组与聊天会话"},
     {"key": "images", "name": "图床分享", "path": "payment.html", "description": "图片列表、上传与分享"},
     {"key": "share", "name": "公开分享", "path": "share.html /share/<uid>", "description": "访问公开分享及分享留言"},
     {"key": "admin", "name": "管理中心", "path": "admin.html", "description": "权限管理与同步管理入口"},
@@ -300,12 +301,27 @@ def _default_permissions() -> dict:
         ],
         "assignments": {},
         "default_role": "viewer",
+        "menu_version": 2,
         "updated_at": 0,
     }
 
 
 def _permissions_path() -> str:
     return os.path.join(CLOUD_DIR, "permissions.json")
+
+
+def _migrate_menus(data: dict) -> bool:
+    """新增菜单后为内置角色补齐默认权限；只迁移一次，管理员后续调整不会被覆盖。"""
+    if int(data.get("menu_version") or 1) >= 2:
+        return False
+    for role in data.get("roles") or []:
+        menus = role.get("menus")
+        if not isinstance(menus, list) or role.get("locked"):
+            continue
+        if role.get("builtin") and "chat" not in menus:
+            menus.append("chat")
+    data["menu_version"] = 2
+    return True
 
 
 def _permissions_data() -> dict:
@@ -317,6 +333,9 @@ def _permissions_data() -> dict:
     data.setdefault("assignments", {})
     data.setdefault("default_role", "viewer")
     data.setdefault("updated_at", 0)
+    if _migrate_menus(data):
+        with _lock:
+            _write(_permissions_path(), data)
     return data
 
 
@@ -1037,14 +1056,21 @@ def set_guest_home(uid: str, enabled: bool) -> dict:
     return cfg
 
 
-def guest_home_payload() -> dict:
-    """未登录访客主页数据：取管理员账号的云端内容，仅当管理员开关打开时返回。
-
-    只下发首页展示所需的数据（工具与分类），不暴露音乐库、收款账号等其他私有内容。
-    """
+def _guest_home_owner():
     admin_email = (_admin_list() or DEFAULT_ADMINS)[0]
     user = _find(admin_email)
     if not user or not get_guest_home(user["id"]):
+        return None
+    return user
+
+
+def guest_home_payload() -> dict:
+    """游客主页数据：匿名访客和其他登录账号均只读浏览管理员主页。
+
+    只下发首页展示所需的数据（工具与分类），不暴露音乐库、收款账号等其他私有内容。
+    """
+    user = _guest_home_owner()
+    if not user:
         return {"ok": True, "enabled": False}
     items = (_read(_sync_path(user["id"]), {"items": {}}) or {}).get("items") or {}
     out = {}
@@ -1056,7 +1082,8 @@ def guest_home_payload() -> dict:
         "ok": True,
         "enabled": True,
         "owner": {
-            "name": user.get("name") or admin_email,
+            "id": user.get("id"),
+            "name": user.get("name") or user.get("email"),
             "seq": user.get("seq"),
             "avatar": _public(user).get("avatar") or "",
         },
@@ -1516,6 +1543,7 @@ def share_comment(owner_uid: str, tool_id: str, text: str, user: dict | None) ->
             "createdAt": int(time.time() * 1000),
             "seq": user.get("seq"),
             "email": user.get("email"),
+            "uid": user.get("id"),
         }
         t.setdefault("comments", []).insert(0, comment)
         t["updatedAt"] = int(time.time() * 1000)
@@ -1523,6 +1551,40 @@ def share_comment(owner_uid: str, tool_id: str, text: str, user: dict | None) ->
         _write(path, {"items": items, "updated_at": time.time()})
         return comment
     raise CloudError("工具不存在")
+
+
+def delete_guest_home_comment(tool_id: str, comment_id: str, user: dict) -> dict:
+    """游客主页留言删除：留言本人或主页所有者可删，其他登录账号无权删除。"""
+    owner = _guest_home_owner()
+    if not owner:
+        raise CloudError("游客主页未开启", 403)
+    if not user:
+        raise CloudError("请先登录账号", 401)
+    path = _sync_path(owner["id"])
+    with _lock:
+        data = _read(path, {"items": {}})
+        items = data.get("items") or {}
+        row = items.get("tplStudio.templates.v1") or {}
+        try:
+            tools = json.loads(row.get("v") or "[]")
+        except Exception:  # noqa: BLE001
+            tools = []
+        for tool in tools:
+            if str(tool.get("id")) != str(tool_id):
+                continue
+            comments = tool.get("comments") or []
+            target = next((c for c in comments if str(c.get("id")) == str(comment_id)), None)
+            if not target:
+                raise CloudError("留言不存在", 404)
+            is_author = (target.get("uid") and str(target.get("uid")) == str(user.get("id"))) or (
+                target.get("email") and str(target.get("email")).lower() == str(user.get("email") or "").lower())
+            if user.get("id") != owner.get("id") and not is_author:
+                raise CloudError("只能删除自己的留言", 403)
+            tool["comments"] = [c for c in comments if str(c.get("id")) != str(comment_id)]
+            items["tplStudio.templates.v1"] = {"v": json.dumps(tools, ensure_ascii=False), "ts": time.time()}
+            _write(path, {"items": items, "updated_at": time.time()})
+            return target
+        raise CloudError("工具不存在", 404)
 
 
 # ---------------- 网络地址 ----------------
@@ -1802,6 +1864,30 @@ def dispatch(h, method: str) -> bool:
             _respond(h, {"ok": False, "message": str(exc)}, 400)
         except Exception as exc:  # noqa: BLE001
             _respond(h, {"ok": False, "message": "保存失败：" + str(exc)}, 500)
+        return True
+
+    if path in ("/api/public/home/comment", "/api/public/home/comment/delete"):
+        owner = _guest_home_owner()
+        if not owner:
+            _respond(h, {"ok": False, "message": "游客主页未开启"}, 403)
+            return True
+        user = user_from_handler(h)
+        if not user:
+            _respond(h, {"ok": False, "message": "请先登录账号再留言"}, 401)
+            return True
+        try:
+            payload = _body(h)
+            if path.endswith("/delete"):
+                comment = delete_guest_home_comment(payload.get("tool_id"), payload.get("comment_id"), user)
+                _respond(h, {"ok": True, "deleted": comment.get("id")})
+            else:
+                require_action(user, "comment.create")
+                comment = share_comment(owner["id"], payload.get("tool_id"), payload.get("text"), user)
+                _respond(h, {"ok": True, "comment": comment})
+        except CloudError as exc:
+            _respond(h, _cloud_error_body(exc), exc.status)
+        except Exception as exc:  # noqa: BLE001
+            _respond(h, {"ok": False, "message": "留言操作失败：" + str(exc)}, 500)
         return True
 
     if path.startswith("/api/share/") and path.endswith("/comment"):

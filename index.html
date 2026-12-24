@@ -1506,6 +1506,15 @@
   .guest-banner .btn { margin-left: auto; }
   .guest-banner .avatar { width: 22px; height: 22px; border-radius: 7px; font-size: 10px; }
   .main.admin-mode .guest-banner { display: none; }
+  /* 匿名访客及其他登录账号浏览主页时，禁止修改主页数据 */
+  body.guest-readonly .admin-only,
+  body.guest-readonly [data-permission="tool.edit"],
+  body.guest-readonly [data-permission="tool.create"],
+  body.guest-readonly [data-permission="tool.delete"],
+  body.guest-readonly .cat-del,
+  body.guest-readonly .star,
+  body.guest-readonly #importBtn,
+  body.guest-readonly .admin-row { display: none !important; }
 
   .var-preview {
     display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
@@ -1767,6 +1776,10 @@
       <svg class="icon"><use href="#i-music"/></svg>音乐播放
     </button>
 
+    <button class="btn btn-block" id="chatSidebarBtn" data-menu="chat">
+      <svg class="icon"><use href="#i-message"/></svg>即时通讯
+    </button>
+
     <button class="btn btn-block" id="weatherSidebarBtn">
       <svg class="icon"><use href="#i-sun"/></svg>实时天气
     </button>
@@ -1854,7 +1867,7 @@
 
     <div id="guestBanner" class="guest-banner hidden">
       <span class="avatar" id="guestBannerAvatar">管</span>
-      <span>游客浏览模式 · 正在查看 <strong id="guestBannerName">管理员</strong> 的主页（只读）</span>
+      <span id="guestBannerText">游客浏览模式 · 正在查看 <strong id="guestBannerName">管理员</strong> 的主页（只读）</span>
       <button class="btn btn-sm" id="guestLoginBtn">登录账号</button>
     </div>
 
@@ -2519,6 +2532,27 @@
   function currentAvatar() {
     const u = window.FxAccount && window.FxAccount.getUser ? window.FxAccount.getUser() : null;
     return (u && u.avatar) || '';
+  }
+
+  function accountUser() {
+    return window.FxAccount && window.FxAccount.getUser ? window.FxAccount.getUser() : null;
+  }
+
+  function isOwnComment(comment, user) {
+    if (!comment || !user) return false;
+    if (comment.uid && String(comment.uid) === String(user.id)) return true;
+    return !!(comment.email && user.email && String(comment.email).toLowerCase() === String(user.email).toLowerCase());
+  }
+
+  async function guestCommentApi(path, body) {
+    const res = await fetch(path, {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {})
+    });
+    let data = null;
+    try { data = await res.json(); } catch (e) { data = null; }
+    if (!res.ok || !data || !data.ok) throw new Error((data && data.message) || '留言操作失败');
+    return data;
   }
 
   function toast(message, type) {
@@ -3366,6 +3400,8 @@
     if (!t) return;
     const listEl = $('#commentList');
     const comments = t.comments || [];
+    const account = accountUser();
+    const guestAnonymous = guestReadonly && !account;
 
     if (!comments.length) {
       listEl.innerHTML = '<div class="comment-empty">还没有留言，来说两句吧。</div>';
@@ -3374,7 +3410,8 @@
         const hue = hueFor(c.user);
         const initial = escapeHtml(Array.from(c.user || '匿')[0].toUpperCase());
         const av = c.avatar ? '<img src="' + escapeHtml(c.avatar) + '" alt="">' : initial;
-        const delBtn = fxCan('comment.delete')
+        const canDelete = guestReadonly ? isOwnComment(c, account) : fxCan('comment.delete');
+        const delBtn = canDelete
           ? '<button class="comment-del" data-del-comment="' + escapeHtml(c.id) + '" title="删除留言" aria-label="删除留言">' + icon('trash') + '</button>'
           : '';
         return '<div class="comment">' +
@@ -3389,7 +3426,11 @@
 
     $('#commentsSub').textContent = '创建者 ' + (t.creator || '本地用户') + ' · ' + comments.length + ' 条留言' +
       (adminMode ? ' · 管理员' : '');
-    $('#commentAs').textContent = '当前身份：' + currentUser();
+    $('#commentAs').textContent = guestAnonymous
+      ? '未登录 · 登录后可留言并删除自己的发言'
+      : '当前身份：' + currentUser() + (guestReadonly ? ' · 可删除自己的留言' : '');
+    $('#commentInput').classList.toggle('hidden', guestAnonymous);
+    $('.comment-form-foot').classList.toggle('hidden', guestAnonymous);
   }
 
   function openComments(id) {
@@ -3404,15 +3445,13 @@
     $('#commentInput').value = '';
     renderComments();
     openModal($('#commentsModal'));
-    setTimeout(function () { $('#commentInput').focus(); }, 60);
+    setTimeout(function () {
+      if (!guestReadonly || accountUser()) $('#commentInput').focus();
+    }, 60);
   }
 
-  $('#commentForm').addEventListener('submit', function (e) {
+  $('#commentForm').addEventListener('submit', async function (e) {
     e.preventDefault();
-    if (guestReadonly) {
-      toast('游客模式：登录账号后才能留言', 'warn');
-      return;
-    }
     if (!fxCan('comment.create')) {
       toast('当前角色没有发布留言的权限', 'warn');
       return;
@@ -3427,6 +3466,31 @@
     if (!text) {
       toast('请先输入留言内容', 'warn');
       $('#commentInput').focus();
+      return;
+    }
+
+    if (guestReadonly) {
+      const account = accountUser();
+      if (!account) {
+        toast('请先登录账号再留言', 'warn');
+        if (window.FxAccount && window.FxAccount.openPanel) window.FxAccount.openPanel();
+        return;
+      }
+      const submit = $('#commentForm button[type="submit"]');
+      submit.disabled = true;
+      try {
+        const res = await guestCommentApi('/api/public/home/comment', { tool_id: t.id, text: text });
+        t.comments.unshift(res.comment);
+        $('#commentInput').value = '';
+        renderComments();
+        renderStats();
+        renderGrid();
+        toast('留言已发布');
+      } catch (err) {
+        toast(err.message, 'warn');
+      } finally {
+        submit.disabled = false;
+      }
       return;
     }
 
@@ -3524,11 +3588,29 @@
   });
 
   function deleteComment(toolId, commentId) {
-    if (!fxCan('comment.delete')) { toast('当前角色没有删除留言的权限', 'warn'); return; }
     const t = findTemplate(toolId);
     if (!t) return;
     const comment = (t.comments || []).find(function (c) { return c.id === commentId; });
     if (!comment) return;
+    if (guestReadonly) {
+      const account = accountUser();
+      if (!account || !isOwnComment(comment, account)) {
+        toast('只能删除自己的留言', 'warn');
+        return;
+      }
+      openConfirm('删除我的留言？', '此操作不可撤销，其他访问者也将不再看到这条留言。', async function () {
+        try {
+          await guestCommentApi('/api/public/home/comment/delete', { tool_id: toolId, comment_id: commentId });
+          t.comments = t.comments.filter(function (c) { return c.id !== commentId; });
+          renderComments();
+          renderStats();
+          renderGrid();
+          toast('留言已删除');
+        } catch (err) { toast(err.message, 'warn'); }
+      });
+      return;
+    }
+    if (!fxCan('comment.delete')) { toast('当前角色没有删除留言的权限', 'warn'); return; }
 
     openConfirm('删除留言？', '将删除「' + comment.user + '」的这条留言，此操作不可撤销。', function () {
       t.comments = t.comments.filter(function (c) { return c.id !== commentId; });
@@ -3722,6 +3804,10 @@
     if (!card) return;
     const id = card.dataset.id;
     const act = btn.dataset.act;
+    if (guestReadonly && ['edit', 'fav', 'dup', 'del'].indexOf(act) >= 0) {
+      toast('当前为主页只读浏览模式', 'warn');
+      return;
+    }
 
     if (act === 'use') openUse(id);
     else if (act === 'read') openArticle(id);
@@ -3757,6 +3843,7 @@
   $('#nav').addEventListener('click', function (e) {
     const del = e.target.closest('[data-del-cat]');
     if (del) {
+      if (guestReadonly) { toast('当前为主页只读浏览模式', 'warn'); return; }
       deleteCategory(del.dataset.delCat);
       return;
     }
@@ -5653,6 +5740,10 @@
     location.href = 'music.html';
   });
 
+  $('#chatSidebarBtn').addEventListener('click', function () {
+    location.href = 'chat.html';
+  });
+
   $('#weatherSidebarBtn').addEventListener('click', function () {
     openWeatherFullscreen();
   });
@@ -5775,13 +5866,14 @@
     }
   });
 
-  /* ---------------- 游客浏览（未登录默认看管理员主页） ---------------- */
+  /* ---------------- 游客浏览（匿名访客和其他登录账号默认看管理员主页） ---------------- */
   let guestChecked = false;
+  let guestAccountKey = '';
 
   function applyGuestHome(data) {
     var tools = [];
     try { tools = JSON.parse((data.items || {})['tplStudio.templates.v1'] || '[]'); } catch (e) { return; }
-    if (!Array.isArray(tools) || !tools.length) return;
+    if (!Array.isArray(tools)) return;
     state.templates = tools.map(normalize).filter(Boolean);
     try {
       var cats = JSON.parse((data.items || {})['tplStudio.categories.v1'] || '[]');
@@ -5790,11 +5882,18 @@
       }
     } catch (e) {}
     guestReadonly = true;
+    document.body.classList.add('guest-readonly');
+    var account = accountUser();
     var name = (data.owner && (data.owner.name || data.owner.email)) || '管理员';
+    $('#guestBannerText').innerHTML = (account ? '登录访客浏览模式' : '游客浏览模式')
+      + ' · 正在查看 <strong id="guestBannerName"></strong> 的主页（只读，登录后可留言）';
     $('#guestBannerName').textContent = name;
+    $('#guestLoginBtn').classList.toggle('hidden', !!account);
     paintAvatar($('#guestBannerAvatar'), name, (data.owner && data.owner.avatar) || '');
     $('#guestBanner').classList.remove('hidden');
     renderAll();
+    applyPermissionUI();
+    if (!$('#commentsModal').classList.contains('hidden')) renderComments();
   }
 
   $('#guestLoginBtn').addEventListener('click', function () {
@@ -5803,15 +5902,32 @@
 
   document.addEventListener('fx-account-change', function (e) {
     var user = e.detail && e.detail.user;
-    if (user) {
-      if (guestReadonly) { guestReadonly = false; location.reload(); }
-      return;
-    }
-    if (guestChecked || guestReadonly) return;
+    var accountKey = user ? String(user.id) : 'anonymous';
+    if (guestChecked && guestAccountKey === accountKey) return;
     guestChecked = true;
+    guestAccountKey = accountKey;
     fetch('/api/public/home', { credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
-      .then(function (res) { if (res && res.ok && res.enabled) applyGuestHome(res); })
+      .then(function (res) {
+        if (!res || !res.ok || !res.enabled) {
+          if (guestReadonly) {
+            guestReadonly = false;
+            document.body.classList.remove('guest-readonly');
+            location.reload();
+          }
+          return;
+        }
+        var isOwner = !!(user && res.owner && String(user.id) === String(res.owner.id));
+        if (isOwner) {
+          if (guestReadonly) {
+            guestReadonly = false;
+            document.body.classList.remove('guest-readonly');
+            location.reload();
+          }
+          return;
+        }
+        applyGuestHome(res);
+      })
       .catch(function () {});
   });
 

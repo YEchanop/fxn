@@ -15,6 +15,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 
 import serve
+import cloud
 
 PNG_BYTES = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
@@ -139,8 +140,11 @@ class UploadApiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
+        cls.cloud_tmp = tempfile.TemporaryDirectory()
         cls._old = serve.IMG_DIR
+        cls._old_cloud = cloud.CLOUD_DIR
         serve.IMG_DIR = cls.tmp.name
+        cloud.CLOUD_DIR = cls.cloud_tmp.name
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), serve.Handler)
         cls.port = cls.server.server_address[1]
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
@@ -152,7 +156,9 @@ class UploadApiTests(unittest.TestCase):
         cls.server.server_close()
         cls.thread.join(timeout=3)
         serve.IMG_DIR = cls._old
+        cloud.CLOUD_DIR = cls._old_cloud
         cls.tmp.cleanup()
+        cls.cloud_tmp.cleanup()
 
     def _post(self, data, ctype, name="qr.png"):
         url = "http://127.0.0.1:%d/api/upload?name=%s" % (self.port, urllib.parse.quote(name))

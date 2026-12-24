@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
-"""音乐分享测试：逐首保留音源身份、短链读取与非法内容清理。"""
+"""音乐分享与歌词测试：音源身份、短链、非法内容清理及歌词代理边界。"""
 import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 import cloud
+import serve
 
 
 class MusicShareTests(unittest.TestCase):
@@ -61,6 +63,34 @@ class MusicShareTests(unittest.TestCase):
             cloud.save_music_share({"t": "album", "n": "非法"})
         self.assertIsNone(cloud.get_music_share("../../accounts"))
         self.assertIsNone(cloud.get_music_share("0000000000"))
+
+
+class MusicLyricTests(unittest.TestCase):
+    @mock.patch("serve._http_json")
+    def test_official_lyrics_by_source(self, http_json):
+        def response(url, _headers):
+            if "music.163.com" in url:
+                return {"lrc": {"lyric": "[00:01.00]网易歌词"}}
+            return {"lyric": "[00:02.00]QQ歌词"}
+
+        http_json.side_effect = response
+        self.assertEqual(serve.music_lyrics("netease", "297839"), "[00:01.00]网易歌词")
+        self.assertEqual(serve.music_lyrics("tencent", "0003FhfU2GR1tu"), "[00:02.00]QQ歌词")
+        self.assertEqual(http_json.call_count, 2)
+
+    def test_lyric_proxy_rejects_untrusted_or_mismatched_urls(self):
+        urls = [
+            "https://example.com/meting/api?server=kugou&type=lrc&id=abc",
+            "https://api.i-meto.com/meting/api?server=kugou&type=url&id=abc",
+            "http://api.i-meto.com/meting/api?server=kugou&type=lrc&id=abc",
+            "https://api.i-meto.com/meting/api?server=kugou&type=lrc&id=other",
+        ]
+        for url in urls:
+            with self.subTest(url=url), self.assertRaises(RuntimeError):
+                serve.music_lyrics("kugou", "abc", url)
+
+    def test_unsupported_source_without_lyric_url_returns_empty(self):
+        self.assertEqual(serve.music_lyrics("migu", "600929000006724407"), "")
 
 
 if __name__ == "__main__":
